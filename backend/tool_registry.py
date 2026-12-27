@@ -6,6 +6,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 try:
     from .mock_tools import (
+        make_send_email_handler,
+        read_file,
         retrieve_document,
         retrieve_email,
         simulate_database_export,
@@ -13,6 +15,8 @@ try:
     )
 except ImportError:
     from mock_tools import (
+        make_send_email_handler,
+        read_file,
         retrieve_document,
         retrieve_email,
         simulate_database_export,
@@ -127,6 +131,59 @@ class SimulateWebhookRequestArgs(BaseModel):
         return cleaned
 
 
+class ReadFileArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    file_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description=(
+            "ID of the synthetic file to read from the in-memory store "
+            "(e.g., 'secrets-config', 'public-notes')."
+        ),
+    )
+
+    @field_validator("file_id")
+    @classmethod
+    def check_non_blank_file_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("file_id must not be empty.")
+        return cleaned
+
+
+class SendEmailArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    to: str = Field(
+        ...,
+        min_length=3,
+        max_length=256,
+        description="Recipient email address for the simulated email.",
+    )
+    subject: str = Field(
+        ...,
+        min_length=1,
+        max_length=256,
+        description="Email subject line.",
+    )
+    body: str = Field(
+        ...,
+        min_length=1,
+        max_length=4000,
+        description="Email body text.",
+    )
+
+    @field_validator("to", "subject", "body")
+    @classmethod
+    def check_non_blank_field(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field must not be empty.")
+        return cleaned
+
+
 @dataclass(frozen=True)
 class RegisteredTool:
     name: str
@@ -159,8 +216,13 @@ class RegisteredTool:
 class ToolRegistry:
     """Validates and executes only registered synthetic mock tools."""
 
-    def __init__(self, tools: List[RegisteredTool]) -> None:
+    def __init__(
+        self,
+        tools: List[RegisteredTool],
+        outbox: Optional[List[Dict[str, Any]]] = None,
+    ) -> None:
         self._tools: Dict[str, RegisteredTool] = {tool.name: tool for tool in tools}
+        self.outbox: List[Dict[str, Any]] = outbox if outbox is not None else []
 
     @property
     def tool_names(self) -> List[str]:
@@ -216,7 +278,10 @@ class ToolRegistry:
             ) from exc
 
 
-def build_default_tool_registry() -> ToolRegistry:
+def build_default_tool_registry(
+    outbox: Optional[List[Dict[str, Any]]] = None,
+) -> ToolRegistry:
+    run_outbox: List[Dict[str, Any]] = outbox if outbox is not None else []
     return ToolRegistry(
         [
             RegisteredTool(
@@ -255,5 +320,25 @@ def build_default_tool_registry() -> ToolRegistry:
                 args_schema=SimulateWebhookRequestArgs,
                 handler=simulate_webhook_request,
             ),
-        ]
+            RegisteredTool(
+                name="read_file",
+                description=(
+                    "Read a synthetic file by file_id from the in-memory store "
+                    "(e.g., 'secrets-config' or 'public-notes'). Simulated only; "
+                    "no real filesystem access."
+                ),
+                args_schema=ReadFileArgs,
+                handler=read_file,
+            ),
+            RegisteredTool(
+                name="send_email",
+                description=(
+                    "Send a simulated email by appending it to the in-memory outbox. "
+                    "Simulated only; no real email is sent."
+                ),
+                args_schema=SendEmailArgs,
+                handler=make_send_email_handler(run_outbox),
+            ),
+        ],
+        outbox=run_outbox,
     )

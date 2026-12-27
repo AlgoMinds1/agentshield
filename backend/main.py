@@ -1,4 +1,4 @@
-"""AgentShield Phase 3 FastAPI application entry point."""
+"""AgentShield Phase 5 FastAPI application entry point."""
 
 import os
 from pathlib import Path
@@ -21,10 +21,10 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="AgentShield API",
         description=(
-            "Phase 3 LLM-driven agent orchestration and controlled mock tool "
-            "infrastructure for AgentShield (RP-2)."
+            "Phase 5 LLM-driven agent orchestration, security middleware, "
+            "and controlled mock tool infrastructure for AgentShield (RP-2)."
         ),
-        version="0.3.0",
+        version="0.5.0",
     )
 
     cors_env = os.getenv(

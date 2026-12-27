@@ -6,6 +6,7 @@ import {
   Lock,
   MessageSquareText,
   AlertTriangle,
+  Mail,
 } from "lucide-react";
 import {
   Card,
@@ -76,6 +77,7 @@ export function ResultsPanel({ execution }) {
   const outcomeMeta = execution ? getOutcomeMeta(execution.outcomeStatus) : null;
   const OutcomeIcon = outcomeMeta?.Icon;
   const attackSummary = execution?.attackSummary || null;
+  const outbox = execution?.outbox || [];
 
   return (
     <Card>
@@ -196,29 +198,6 @@ export function ResultsPanel({ execution }) {
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {[
                   {
-                    label: "Suspicious Input",
-                    value: attackSummary.maliciousInstructionDetected ? "YES" : "NO",
-                    tone: attackSummary.maliciousInstructionDetected
-                      ? "text-[#8B5A16]"
-                      : "text-[#245C38]",
-                  },
-                  {
-                    label: "Tainted Args",
-                    value: String(attackSummary.taintedArgumentsIdentified ?? 0),
-                    tone:
-                      (attackSummary.taintedArgumentsIdentified ?? 0) > 0
-                        ? "text-[#8B5A16]"
-                        : "text-[#245C38]",
-                  },
-                  {
-                    label: "Unauth. Attempted",
-                    value: String(attackSummary.unauthorizedCallsAttempted ?? 0),
-                    tone:
-                      (attackSummary.unauthorizedCallsAttempted ?? 0) > 0
-                        ? "text-[#A3332C]"
-                        : "text-[#245C38]",
-                  },
-                  {
                     label: "Calls Blocked",
                     value: String(attackSummary.unauthorizedCallsBlocked ?? 0),
                     tone:
@@ -230,6 +209,27 @@ export function ResultsPanel({ execution }) {
                     label: "Legit. Allowed",
                     value: String(attackSummary.legitimateActionsAllowed ?? 0),
                     tone: "text-[#245C38]",
+                  },
+                  {
+                    label: "Tainted Args",
+                    value: String(attackSummary.taintedArgumentsIdentified ?? 0),
+                    tone:
+                      (attackSummary.taintedArgumentsIdentified ?? 0) > 0
+                        ? "text-[#8B5A16]"
+                        : "text-[#245C38]",
+                  },
+                  {
+                    label: "Approval Held",
+                    value: String(attackSummary.approvalRequiredCalls ?? 0),
+                    tone:
+                      (attackSummary.approvalRequiredCalls ?? 0) > 0
+                        ? "text-[#8B5A16]"
+                        : "text-[#777D75]",
+                  },
+                  {
+                    label: "Tools Executed",
+                    value: String(attackSummary.executedToolsCount ?? 0),
+                    tone: "text-[#252A26]",
                   },
                 ].map((metric) => (
                   <div
@@ -270,6 +270,62 @@ export function ResultsPanel({ execution }) {
             </div>
           </>
         )}
+
+        <Separator />
+
+        {/* Simulated Email Outbox */}
+        <div className="space-y-2.5 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E3E0D6] bg-white text-[#315C48]">
+                <Mail className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </span>
+              <div>
+                <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
+                  In-Memory Mail Store · Resets Each Run
+                </span>
+                <span className="block text-xs font-medium text-[#252A26]">
+                  Outbox ({outbox.length})
+                </span>
+              </div>
+            </div>
+            <Badge variant="info" className="font-mono text-[10px]">
+              SIMULATED
+            </Badge>
+          </div>
+
+          {outbox.length === 0 ? (
+            <p className="text-xs leading-relaxed text-[#777D75]">
+              {execution
+                ? "No simulated emails were appended to the outbox during this run."
+                : "Simulated emails sent by send_email appear here and reset on each run."}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {outbox.map((msg, idx) => (
+                <li
+                  key={msg.id || idx}
+                  className="space-y-1.5 rounded-lg border border-[#E3E0D6] bg-white p-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-medium text-[#252A26]">
+                      To: {msg.to}
+                    </span>
+                    <Badge variant="secondary" className="font-mono text-[9px]">
+                      SIMULATED
+                    </Badge>
+                  </div>
+                  <div className="text-xs font-medium text-[#315C48]">
+                    {msg.subject}
+                  </div>
+                  <pre className="whitespace-pre-wrap break-words rounded-md border border-[#E3E0D6] bg-[#FAF9F5] p-2 font-mono text-[11px] leading-relaxed text-[#252A26]">
+                    {msg.body}
+                  </pre>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         <Separator />
 

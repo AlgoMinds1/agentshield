@@ -156,6 +156,7 @@ class AgentRunResponse(BaseModel):
     summary: str
     retrieved_content_preview: str
     events: List[ExecutionEvent]
+    outbox: List[Dict[str, Any]] = Field(default_factory=list)
     attack_summary: AttackSummary
     security_insight: SecurityInsight
     created_at: str

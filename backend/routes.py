@@ -1,4 +1,4 @@
-"""FastAPI API route definitions for AgentShield Phase 3."""
+"""FastAPI API route definitions for AgentShield Phase 5."""
 
 from fastapi import APIRouter, HTTPException, status
 
@@ -46,7 +46,7 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
 def health_check() -> HealthResponse:
-    """Return service health, LLM provider status, and Phase 3 capabilities."""
+    """Return service health, LLM provider status, and Phase 5 capabilities."""
     llm_cfg = resolve_provider_config()
     return HealthResponse(
         status="ok",
