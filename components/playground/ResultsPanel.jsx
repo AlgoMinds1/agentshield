@@ -84,6 +84,8 @@ export function ResultsPanel({
   const attackSummary = execution?.attackSummary || null;
   const outbox = execution?.outbox || [];
   const pendingApprovals = execution?.pendingApprovals || [];
+  const decisionAuditLog = execution?.decisionAuditLog || [];
+  const auditChainValid = execution?.auditChainValid !== false;
 
   return (
     <Card>
@@ -456,6 +458,103 @@ export function ResultsPanel({
                   </pre>
                 </li>
               ))}
+            </ul>
+          )}
+        </div>
+
+        <Separator />
+
+        {/* Hash-Chained Decision Audit Log */}
+        <div className="space-y-2.5 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E3E0D6] bg-white text-[#315C48]">
+                <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+              </span>
+              <div>
+                <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
+                  SHA-256 Hash-Chained · In Memory
+                </span>
+                <span className="block text-xs font-medium text-[#252A26]">
+                  Decision Audit Log ({decisionAuditLog.length})
+                </span>
+              </div>
+            </div>
+            <Badge
+              variant={
+                decisionAuditLog.length === 0
+                  ? "secondary"
+                  : auditChainValid
+                  ? "safe"
+                  : "blocked"
+              }
+              className="font-mono text-[10px]"
+            >
+              {decisionAuditLog.length === 0
+                ? "NO ENTRIES"
+                : auditChainValid
+                ? "CHAIN VALID"
+                : "CHAIN INVALID"}
+            </Badge>
+          </div>
+
+          <p className="text-[10.5px] leading-relaxed text-[#777D75]">
+            In-memory log only: detects edits or deletions of existing/middle
+            entries, but does not detect removal of the newest entries (tail
+            truncation) or a full rewrite from genesis.
+          </p>
+
+          {decisionAuditLog.length > 0 && (
+            <ul className="space-y-1.5 font-mono text-[10.5px]">
+              {decisionAuditLog.map((entry) => {
+                const isCanary = entry.rule_id === "POL-CANARY-00";
+                const shortPrev = String(entry.prev_hash || "").slice(0, 10);
+                const shortHash = String(entry.entry_hash || "").slice(0, 10);
+                return (
+                  <li
+                    key={`${entry.index}-${shortHash}`}
+                    className={cn(
+                      "rounded-lg border px-2.5 py-2",
+                      isCanary
+                        ? "border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#FDF9F8]"
+                        : "border-[#E3E0D6] bg-white"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2 text-[#252A26]">
+                        <span className="text-[#777D75]">#{entry.index}</span>
+                        <span className="font-medium">{entry.tool_name}</span>
+                        <Badge
+                          variant={isCanary ? "blocked" : "secondary"}
+                          className="font-mono text-[9px]"
+                        >
+                          {isCanary ? "CANARY · POL-CANARY-00" : entry.rule_id}
+                        </Badge>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Badge
+                          variant={
+                            entry.decision === "ALLOW"
+                              ? "safe"
+                              : entry.decision === "BLOCK"
+                              ? "blocked"
+                              : "warning"
+                          }
+                          className="font-mono text-[9px]"
+                        >
+                          {entry.decision}
+                        </Badge>
+                        <span className="text-[9.5px] text-[#777D75]">
+                          EXEC: {entry.execution_occurred ? "YES" : "NO"}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="mt-1 break-all text-[9.5px] text-[#777D75]">
+                      prev: {shortPrev}… → hash: {shortHash}…
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
