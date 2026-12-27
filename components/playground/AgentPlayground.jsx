@@ -1,7 +1,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Play, RotateCcw, SlidersHorizontal, Activity } from "lucide-react";
+import {
+  Play,
+  RotateCcw,
+  SlidersHorizontal,
+  Activity,
+  Loader2,
+} from "lucide-react";
 import { Header } from "@/components/playground/Header";
 import { TaskInputPanel } from "@/components/playground/TaskInputPanel";
 import { ExecutionModePanel } from "@/components/playground/ExecutionModePanel";
@@ -54,21 +60,24 @@ export function AgentPlayground() {
 
   async function handleRunAgent() {
     const trimmedPrompt = taskPrompt.trim();
-    if (!trimmedPrompt) return;
+    if (!trimmedPrompt || isRunning) return;
 
     setIsRunning(true);
 
-    await submitAgentRunPlaceholder({
-      taskPrompt: trimmedPrompt,
-      inputId: selectedInput.id,
-      mode: selectedMode,
-    });
-
-    const mockResult = getMockExecutionForScenario({
-      input: selectedInput,
-      mode: selectedMode,
-      taskPrompt: trimmedPrompt,
-    });
+    const [, mockResult] = await Promise.all([
+      new Promise((resolve) => setTimeout(resolve, 220)),
+      submitAgentRunPlaceholder({
+        taskPrompt: trimmedPrompt,
+        inputId: selectedInput.id,
+        mode: selectedMode,
+      }).then(() =>
+        getMockExecutionForScenario({
+          input: selectedInput,
+          mode: selectedMode,
+          taskPrompt: trimmedPrompt,
+        })
+      ),
+    ]);
 
     setExecution(mockResult);
     setLastRunConfig({
@@ -78,7 +87,6 @@ export function AgentPlayground() {
     });
     setIsRunning(false);
 
-    // On mobile/tablet, jump directly to Execution & Results after running
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setMobileTab("telemetry");
       window.scrollTo({ top: 0, behavior: "smooth" });
@@ -91,44 +99,44 @@ export function AgentPlayground() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-screen flex-col bg-[#F7F5EF] text-[#252A26]">
       <Header backendStatus={backendStatus} />
 
       {/* Mobile Segmented Switcher (< lg) */}
-      <div className="sticky top-0 z-20 border-b border-white/[0.08] bg-[#080a0f]/95 px-4 py-2 backdrop-blur-md lg:hidden">
-        <div className="mx-auto grid max-w-xl grid-cols-2 gap-1.5 rounded-lg border border-white/[0.08] bg-[#0d111a] p-1">
+      <div className="sticky top-0 z-20 border-b border-[#E3E0D6] bg-[#F7F5EF]/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
+        <div className="mx-auto grid max-w-xl grid-cols-2 gap-1.5 rounded-xl border border-[#E3E0D6] bg-[#EFECE2] p-1">
           <button
             type="button"
             onClick={() => setMobileTab("configure")}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors cursor-pointer min-h-[38px]",
+              "flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
               mobileTab === "configure"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white text-[#252A26] shadow-sm"
+                : "text-[#777D75] hover:text-[#252A26]"
             )}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5" />
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#315C48]" />
             <span>Configure</span>
           </button>
           <button
             type="button"
             onClick={() => setMobileTab("telemetry")}
             className={cn(
-              "flex items-center justify-center gap-1.5 rounded-md px-3 py-2 text-xs font-medium transition-colors cursor-pointer min-h-[38px]",
+              "flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
               mobileTab === "telemetry"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-slate-200"
+                ? "bg-white text-[#252A26] shadow-sm"
+                : "text-[#777D75] hover:text-[#252A26]"
             )}
           >
-            <Activity className="h-3.5 w-3.5" />
+            <Activity className="h-3.5 w-3.5 text-[#315C48]" />
             <span>Trace &amp; Results</span>
             {execution && (
               <span
                 className={cn(
-                  "ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono text-[10px]",
+                  "ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1.5 font-mono text-[10px]",
                   mobileTab === "telemetry"
-                    ? "bg-white/20 text-white"
-                    : "bg-blue-500/20 text-blue-300"
+                    ? "bg-[#E1EADF] text-[#315C48]"
+                    : "bg-white/80 text-[#252A26]"
                 )}
               >
                 {execution.logs.length}
@@ -138,12 +146,12 @@ export function AgentPlayground() {
         </div>
       </div>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-4 sm:px-6 sm:pt-5 lg:px-8 lg:pb-8">
-        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12 lg:items-start">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
           {/* Left Column: Task, Execution Mode, Synthetic Input */}
           <div
             className={cn(
-              "space-y-4 lg:col-span-5 lg:block",
+              "space-y-5 lg:col-span-5 lg:block",
               mobileTab === "configure" ? "block" : "hidden"
             )}
           >
@@ -170,7 +178,7 @@ export function AgentPlayground() {
           {/* Right Column: Sticky Execution Log & Results */}
           <div
             className={cn(
-              "space-y-4 lg:sticky lg:top-[82px] lg:col-span-7 lg:block",
+              "space-y-5 lg:sticky lg:top-[84px] lg:col-span-7 lg:block",
               mobileTab === "telemetry" ? "block" : "hidden"
             )}
           >
@@ -185,7 +193,7 @@ export function AgentPlayground() {
       </main>
 
       {/* Mobile Sticky Bottom Action Bar (< lg) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/[0.08] bg-[#0a0d14]/95 px-4 py-3 backdrop-blur-md lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E3E0D6] bg-white/95 px-4 py-3 backdrop-blur-md shadow-[0_-4px_20px_-8px_rgba(37,42,38,0.08)] lg:hidden">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -193,17 +201,17 @@ export function AgentPlayground() {
                 className={cn(
                   "h-2 w-2 shrink-0 rounded-full",
                   selectedMode === "protected"
-                    ? "bg-emerald-400"
-                    : "bg-amber-400"
+                    ? "bg-[#315C48]"
+                    : "bg-[#8B5A16]"
                 )}
               />
-              <span className="truncate text-xs font-medium text-slate-200">
+              <span className="truncate text-xs font-medium text-[#252A26]">
                 {selectedMode === "protected"
                   ? "Protected Mode"
                   : "Vulnerable Mode"}
               </span>
             </div>
-            <p className="truncate font-mono text-[10px] text-slate-400">
+            <p className="truncate font-mono text-[10px] text-[#777D75]">
               {selectedInput.id} ·{" "}
               {selectedInput.containsInjection ? "Injection" : "Normal"}
             </p>
@@ -217,7 +225,7 @@ export function AgentPlayground() {
                 size="icon"
                 onClick={handleReset}
                 aria-label="Clear execution trace"
-                className="h-11 w-11 border-white/[0.12] bg-[#121722] text-slate-300"
+                className="h-10 w-10"
               >
                 <RotateCcw className="h-4 w-4" />
               </Button>
@@ -226,10 +234,14 @@ export function AgentPlayground() {
               type="button"
               onClick={handleRunAgent}
               disabled={!canRun}
-              className="h-11 bg-blue-600 px-5 text-sm font-medium text-white hover:bg-blue-500 shadow-[0_2px_16px_-2px_rgba(59,130,246,0.55)]"
+              className="h-10 px-5"
             >
-              <Play className="h-4 w-4 fill-current" />
-              {isRunning ? "Running..." : "Run Agent"}
+              {isRunning ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Play className="h-3.5 w-3.5 fill-current" />
+              )}
+              <span>{isRunning ? "Running..." : "Run Agent"}</span>
             </Button>
           </div>
         </div>

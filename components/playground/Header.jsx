@@ -1,42 +1,43 @@
-import { Shield, FlaskConical } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 
 export function Header({ backendStatus }) {
   return (
-    <header className="border-b border-white/[0.08] bg-[#080a0f]/95 backdrop-blur-md lg:sticky lg:top-0 lg:z-30">
-      <div className="mx-auto flex max-w-7xl flex-col gap-2.5 px-4 py-3 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-blue-400/25 bg-blue-500/10 text-blue-400 shadow-[0_0_20px_-6px_rgba(59,130,246,0.45)]">
-            <Shield className="h-4.5 w-4.5" />
+    <header className="border-b border-[#E3E0D6] bg-white/90 backdrop-blur-md lg:sticky lg:top-0 lg:z-30">
+      <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#315C48] text-white shadow-[0_1px_2px_rgba(37,42,38,0.14)]">
+            <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={2} />
           </div>
+
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold tracking-tight text-slate-50 sm:text-lg">
+              <h1 className="text-base font-semibold tracking-tight text-[#252A26] sm:text-[17px]">
                 AgentShield
               </h1>
-              <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-slate-300">
+              <span className="h-3.5 w-px bg-[#E3E0D6]" aria-hidden="true" />
+              <span className="text-xs font-medium text-[#315C48]">
                 Agent Playground
               </span>
             </div>
-            <p className="truncate text-xs text-slate-400 sm:text-[13px]">
+            <p className="mt-0.5 truncate text-xs text-[#777D75]">
               Secure AI Agent Execution Against Prompt Injection and Tool Misuse.
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-500/[0.07] px-3 py-1 text-[11px] text-amber-200/90">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[#E3E0D6] bg-[#F7F5EF] px-3 py-1 text-xs text-[#252A26]">
             <span
-              className="h-1.5 w-1.5 rounded-full bg-amber-400"
+              className="h-2 w-2 rounded-full bg-[#315C48]"
               aria-hidden="true"
             />
-            <span className="font-medium">
-              {backendStatus?.statusLabel ||
-                "Phase 1 · Simulation Mode (Backend Pending)"}
+            <span className="font-medium text-[#245C38]">Playground Active</span>
+            <span className="text-[#E3E0D6]" aria-hidden="true">
+              |
             </span>
-          </div>
-          <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 font-mono text-[11px] text-slate-400">
-            <FlaskConical className="h-3 w-3 text-violet-400" />
-            <span>Static Preview · RP-2</span>
+            <span className="text-[#777D75]">
+              {backendStatus?.statusLabel || "Phase 1 · Static Simulation"}
+            </span>
           </div>
         </div>
       </div>

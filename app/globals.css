@@ -20,8 +20,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
@@ -30,25 +30,26 @@
 
 :root {
   --radius: 0.625rem;
-  --background: #080a0f;
-  --foreground: #e6ebf4;
-  --card: #0f131c;
-  --card-foreground: #e6ebf4;
-  --popover: #141925;
-  --popover-foreground: #e6ebf4;
-  --primary: #3b82f6;
-  --primary-foreground: #f8fafc;
-  --secondary: #161c29;
-  --secondary-foreground: #cbd5e1;
-  --muted: #121722;
-  --muted-foreground: #8b98ae;
-  --accent: #1a2233;
-  --accent-foreground: #f1f5f9;
-  --destructive: #ef4444;
-  --destructive-foreground: #fef2f2;
-  --border: rgba(148, 163, 184, 0.14);
-  --input: rgba(148, 163, 184, 0.16);
-  --ring: #3b82f6;
+  --background: #F7F5EF;
+  --foreground: #252A26;
+  --card: #FFFFFF;
+  --card-foreground: #252A26;
+  --popover: #FFFFFF;
+  --popover-foreground: #252A26;
+  --primary: #315C48;
+  --primary-hover: #254936;
+  --primary-foreground: #FFFFFF;
+  --secondary: #EFECE2;
+  --secondary-foreground: #252A26;
+  --muted: #EFECE2;
+  --muted-foreground: #777D75;
+  --accent: #E1EADF;
+  --accent-foreground: #252A26;
+  --destructive: #A3332C;
+  --destructive-foreground: #FFFFFF;
+  --border: #E3E0D6;
+  --input: #E3E0D6;
+  --ring: #315C48;
 }
 
 @layer base {
@@ -57,21 +58,16 @@
   }
 
   html {
-    color-scheme: dark;
+    color-scheme: light;
     -webkit-tap-highlight-color: transparent;
   }
 
   body {
-    @apply bg-background text-foreground font-sans antialiased selection:bg-blue-500/25 selection:text-blue-200;
-    background-image: radial-gradient(
-      ellipse 80% 45% at 50% -15%,
-      rgba(59, 130, 246, 0.08),
-      transparent
-    );
-    background-repeat: no-repeat;
+    @apply bg-background text-foreground font-sans antialiased selection:bg-[#E1EADF] selection:text-[#252A26];
   }
 }
 
+/* Subtle warm scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -82,12 +78,12 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.2);
+  background: #D3CFC2;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.35);
+  background: #A8B5A0;
 }
 
 .no-scrollbar::-webkit-scrollbar {

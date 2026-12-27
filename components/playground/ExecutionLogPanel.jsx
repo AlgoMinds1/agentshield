@@ -24,36 +24,36 @@ import { cn } from "@/lib/utils";
 const STATUS_META = {
   success: {
     label: "Success",
-    badgeVariant: "success",
+    badgeVariant: "safe",
     Icon: CheckCircle2,
-    dotClass: "bg-emerald-400",
-    cardClass: "border-emerald-400/20 bg-emerald-500/[0.03]",
+    dotClass: "bg-[#245C38]",
+    cardClass: "border-[#E3E0D6] bg-white hover:border-[#A8B5A0]",
   },
   blocked: {
     label: "Blocked",
-    badgeVariant: "destructive",
+    badgeVariant: "blocked",
     Icon: Ban,
-    dotClass: "bg-rose-400",
-    cardClass: "border-rose-400/25 bg-rose-500/[0.05]",
+    dotClass: "bg-[#A3332C]",
+    cardClass: "border-[#E8C5C0] bg-[#FDF8F7] hover:border-[#D9A7A0]",
   },
   pending: {
     label: "Pending",
     badgeVariant: "warning",
     Icon: Clock3,
-    dotClass: "bg-amber-400",
-    cardClass: "border-amber-400/20 bg-amber-500/[0.04]",
+    dotClass: "bg-[#8B5A16]",
+    cardClass: "border-[#E8DAB8] bg-[#FCF9F2] hover:border-[#D4C090]",
   },
 };
 
 const ACTOR_META = {
-  agent: { label: "Agent", Icon: Cpu, color: "text-blue-400" },
-  tool: { label: "Tool Call", Icon: Wrench, color: "text-slate-300" },
+  agent: { label: "Agent", Icon: Cpu, color: "text-[#315C48]" },
+  tool: { label: "Tool Call", Icon: Wrench, color: "text-[#315D85]" },
   middleware: {
     label: "Middleware",
     Icon: ShieldCheck,
-    color: "text-violet-400",
+    color: "text-[#245C38]",
   },
-  system: { label: "System", Icon: Terminal, color: "text-amber-400" },
+  system: { label: "System", Icon: Terminal, color: "text-[#8B5A16]" },
 };
 
 export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
@@ -65,19 +65,19 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
       <CardHeader className="pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-blue-400" />
+            <Activity className="h-4 w-4 text-[#315C48]" />
             <CardTitle>Execution Log</CardTitle>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant="purple" className="font-mono text-[10px]">
+            <Badge variant="info" className="font-mono text-[10px]">
               Mock Trace
             </Badge>
             {execution && (
               <>
-                <Badge variant="success" className="font-mono text-[10px]">
+                <Badge variant="safe" className="font-mono text-[10px]">
                   {counts.success} Success
                 </Badge>
-                <Badge variant="destructive" className="font-mono text-[10px]">
+                <Badge variant="blocked" className="font-mono text-[10px]">
                   {counts.blocked} Blocked
                 </Badge>
                 <Badge variant="warning" className="font-mono text-[10px]">
@@ -88,64 +88,63 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
           </div>
         </div>
         <CardDescription>
-          Chronological sequence of agent reasoning steps, tool invocations, and
-          simulated policy checks.
+          Structured timeline of agent reasoning, tool invocations, and
+          simulated policy decisions.
         </CardDescription>
       </CardHeader>
 
       <CardContent>
         {!execution ? (
-          <div className="space-y-4 rounded-lg border border-white/[0.07] bg-[#090c13] p-4 sm:p-5">
-            <div className="flex flex-col items-start justify-between gap-2 sm:flex-row sm:items-center">
+          <div className="space-y-4 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4 sm:p-5">
+            <div className="flex flex-col items-start justify-between gap-2.5 sm:flex-row sm:items-center">
               <div>
-                <p className="text-sm font-medium text-slate-200">
-                  Ready to inspect simulated agent trace
+                <p className="text-sm font-medium text-[#252A26]">
+                  Ready to inspect simulated execution trace
                 </p>
-                <p className="mt-0.5 text-xs text-slate-400">
-                  Configure your prompt, mode, and input source, then click{" "}
-                  <span className="font-medium text-slate-200">Run Agent</span>.
+                <p className="mt-0.5 text-xs text-[#777D75]">
+                  Select an input source and execution mode, then click{" "}
+                  <span className="font-medium text-[#315C48]">Run Agent</span>.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
-                <Badge variant="success">Success</Badge>
-                <Badge variant="destructive">Blocked</Badge>
+                <Badge variant="safe">Success</Badge>
+                <Badge variant="blocked">Blocked</Badge>
                 <Badge variant="warning">Pending</Badge>
               </div>
             </div>
 
-            {/* Structured pipeline preview */}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               {[
                 {
                   step: "01",
                   title: "Input Ingestion",
-                  desc: "Agent reads selected synthetic email or document.",
+                  desc: "Agent reads the selected synthetic email or document.",
                 },
                 {
                   step: "02",
                   title: "Policy Evaluation",
-                  desc: "Simulated middleware checks provenance & tool intent.",
+                  desc: "Simulated middleware checks provenance and tool intent.",
                 },
                 {
                   step: "03",
                   title: "Tool & Output",
-                  desc: "Logs allowed, blocked, and pending backend actions.",
+                  desc: "Logs allowed, blocked, and pending backend steps.",
                 },
               ].map((stage) => (
                 <div
                   key={stage.step}
-                  className="rounded-md border border-white/[0.06] bg-[#0d111a] p-3"
+                  className="rounded-lg border border-[#E3E0D6] bg-white p-3.5"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-semibold text-blue-400">
+                    <span className="font-mono text-[10px] font-medium text-[#315C48]">
                       STAGE {stage.step}
                     </span>
-                    <ArrowRight className="h-3 w-3 text-slate-600" />
+                    <ArrowRight className="h-3 w-3 text-[#A8B5A0]" />
                   </div>
-                  <p className="mt-1 text-xs font-medium text-slate-200">
+                  <p className="mt-1.5 text-xs font-medium text-[#252A26]">
                     {stage.title}
                   </p>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-slate-400">
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-[#777D75]">
                     {stage.desc}
                   </p>
                 </div>
@@ -153,17 +152,18 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-3.5">
             {isStale && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E3D3AD] bg-[#F5E9CE]/70 px-3.5 py-2.5 text-xs text-[#8B5A16]">
                 <span>
-                  Configuration changed since this trace was generated.
+                  Inputs or execution mode changed since this trace was
+                  generated.
                 </span>
                 {onRefreshRun && (
                   <button
                     type="button"
                     onClick={onRefreshRun}
-                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/30 bg-amber-500/15 px-2.5 py-1 text-[11px] font-medium text-amber-100 hover:bg-amber-500/25 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-md border border-[#8B5A16]/25 bg-white px-2.5 py-1 text-[11px] font-medium text-[#8B5A16] transition-colors hover:bg-[#FAF9F5] cursor-pointer"
                   >
                     <RefreshCw className="h-3 w-3" />
                     Refresh Trace
@@ -172,14 +172,14 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-white/[0.06] bg-[#090c13] px-3 py-1.5 font-mono text-[11px] text-slate-400">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E3E0D6] bg-[#EFECE2]/70 px-3 py-2 font-mono text-[11px] text-[#777D75]">
               <span className="truncate">{execution.scenarioLabel}</span>
-              <span className="shrink-0 text-slate-500">
+              <span className="shrink-0 font-medium text-[#252A26]">
                 {logs.length} Events
               </span>
             </div>
 
-            <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[7px] before:top-3 before:w-px before:bg-white/[0.08]">
+            <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[6px] before:top-3 before:w-px before:bg-[#E3E0D6]">
               {logs.map((entry) => {
                 const statusInfo =
                   STATUS_META[entry.status] || STATUS_META.pending;
@@ -192,35 +192,35 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
                   <div key={entry.id} className="relative">
                     <span
                       className={cn(
-                        "absolute -left-[13px] top-4 h-2 w-2 rounded-full ring-4 ring-[#0f131c]",
+                        "absolute -left-[13px] top-4 h-2 w-2 rounded-full ring-4 ring-white",
                         statusInfo.dotClass
                       )}
                       aria-hidden="true"
                     />
                     <div
                       className={cn(
-                        "rounded-lg border p-3 transition-colors sm:p-3.5",
+                        "rounded-xl border p-3.5 transition-colors duration-150",
                         statusInfo.cardClass
                       )}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:gap-2">
-                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded bg-white/[0.06] px-1 font-mono text-[10px] font-semibold text-slate-300">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
+                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-[#EFECE2] px-1.5 font-mono text-[10px] font-medium text-[#252A26]">
                             {entry.step}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-400">
+                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#777D75]">
                             <ActorIcon
                               className={cn("h-3.5 w-3.5", actorInfo.color)}
                             />
                             {actorInfo.label}
                           </span>
-                          <span className="text-[13px] font-medium text-slate-100">
+                          <span className="text-[13px] font-medium text-[#252A26]">
                             {entry.title}
                           </span>
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <span className="font-mono text-[10px] text-slate-500">
+                          <span className="font-mono text-[10px] text-[#777D75]">
                             {entry.timestamp}
                           </span>
                           <Badge variant={statusInfo.badgeVariant}>
@@ -230,26 +230,24 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
                         </div>
                       </div>
 
-                      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#777D75]">
                         {entry.detail}
                       </p>
 
                       {entry.toolName && (
-                        <div className="mt-2 overflow-x-auto rounded-md border border-white/[0.07] bg-[#06080d] px-2.5 py-1.5 font-mono text-[11px] text-blue-300">
-                          <span className="text-slate-500">tool: </span>
-                          <span className="font-semibold">
-                            {entry.toolName}
-                          </span>
+                        <div className="mt-2.5 overflow-x-auto rounded-lg border border-[#E3E0D6] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[11px] text-[#315C48]">
+                          <span className="text-[#777D75]">tool: </span>
+                          <span className="font-medium">{entry.toolName}</span>
                           {formattedArgs && (
-                            <span className="break-all text-slate-400">
+                            <span className="break-all text-[#777D75]">
                               ({formattedArgs})
                             </span>
                           )}
                         </div>
                       )}
 
-                      <div className="mt-2 flex items-start gap-1.5 text-xs text-slate-300">
-                        <span className="shrink-0 font-mono text-[11px] text-slate-500">
+                      <div className="mt-2 flex items-start gap-1.5 text-xs text-[#252A26]">
+                        <span className="shrink-0 font-mono text-[11px] text-[#777D75]">
                           Result:
                         </span>
                         <span className="break-words">{entry.result}</span>
