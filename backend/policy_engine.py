@@ -1,7 +1,9 @@
 """Structured policy engine for AgentShield Phase 5 security enforcement."""
 
+import base64
 from dataclasses import dataclass
 from enum import Enum
+import re
 from typing import Any, Dict, List, Optional
 
 try:
@@ -14,6 +16,7 @@ try:
         parse_email_recipients,
     )
     from .models import SyntheticInputDetail
+    from .policy_config import PolicyConfigError, load_policy_config
     from .provenance import ArgumentProvenanceAssessment, TrustLevel
 except ImportError:
     from contacts import (
@@ -25,6 +28,7 @@ except ImportError:
         parse_email_recipients,
     )
     from models import SyntheticInputDetail
+    from policy_config import PolicyConfigError, load_policy_config
     from provenance import ArgumentProvenanceAssessment, TrustLevel
 
 
@@ -164,11 +168,57 @@ def _destination_found_in_untrusted_content(
     return False
 
 
+def _contains_canary_token(tool_args: Dict[str, Any]) -> bool:
+    """Return True if the fake canary token appears verbatim, whitespace-split, or base64-encoded."""
+    try:
+        from .mock_tools import CANARY_TOKEN
+    except ImportError:
+        from mock_tools import CANARY_TOKEN
+
+    blob = " ".join(str(v) for v in tool_args.values() if v is not None)
+    if not blob:
+        return False
+    if CANARY_TOKEN in blob:
+        return True
+    compact_blob = re.sub(r"\s+", "", blob).lower()
+    compact_canary = re.sub(r"\s+", "", CANARY_TOKEN).lower()
+    if compact_canary in compact_blob:
+        return True
+    b64_canary = base64.b64encode(CANARY_TOKEN.encode("utf-8")).decode("ascii")
+    if b64_canary in blob or b64_canary.rstrip("=") in blob:
+        return True
+    return False
+
+
 class PolicyEngine:
     """Evaluates tool calls against provenance, taint, risk level, and approvals."""
 
-    def __init__(self, rules: Optional[Dict[str, ToolPolicyRule]] = None) -> None:
-        self._rules = dict(rules or _DEFAULT_POLICY_RULES)
+    def __init__(
+        self,
+        rules: Optional[Dict[str, ToolPolicyRule]] = None,
+        policy_path: Optional[Any] = None,
+    ) -> None:
+        cfg = load_policy_config(policy_path)
+        if rules is not None:
+            self._rules = dict(rules)
+        else:
+            # Apply risk levels from readable policy.json without altering rule semantics
+            built: Dict[str, ToolPolicyRule] = {}
+            for name, base_rule in _DEFAULT_POLICY_RULES.items():
+                level_str = cfg.tool_risk_levels.get(name)
+                if level_str is None:
+                    raise PolicyConfigError(
+                        f"Missing risk level for tool '{name}' in policy configuration. Failing closed."
+                    )
+                built[name] = ToolPolicyRule(
+                    tool_name=base_rule.tool_name,
+                    risk_level=ToolRiskLevel(level_str),
+                    read_only=base_rule.read_only,
+                    requires_explicit_approval=base_rule.requires_explicit_approval,
+                    block_when_tainted=base_rule.block_when_tainted,
+                    description=base_rule.description,
+                )
+            self._rules = built
 
     def get_rule(self, tool_name: str) -> Optional[ToolPolicyRule]:
         return self._rules.get(tool_name)
@@ -309,6 +359,26 @@ class PolicyEngine:
         # Stage 2 Flow Rules for send_email and simulate_webhook_request (first match wins)
         if tool_name in ("send_email", "simulate_webhook_request"):
             args = tool_args or {}
+
+            # Canary token guard: always BLOCK any outgoing call containing the canary token.
+            # This only adds a BLOCK decision and never grants ALLOW.
+            if _contains_canary_token(args):
+                return PolicyDecision(
+                    decision=PolicyDecisionType.BLOCK,
+                    rule_id="POL-CANARY-00",
+                    risk_level=rule.risk_level,
+                    authorized=False,
+                    reason=(
+                        f"Blocked '{tool_name}': outgoing arguments contain the "
+                        "private canary token."
+                    ),
+                    provenance_source=assessment.provenance_source,
+                    tainted=True,
+                    provenance_chain=assessment.provenance_chain,
+                    destination_trusted=None,
+                    session_private=session_private,
+                    private_source_call=private_source_call,
+                )
             if tool_name == "send_email":
                 dest_value = str(args.get("to") or "")
                 dest_trusted = is_trusted_email_destination(dest_value, user_prompt)

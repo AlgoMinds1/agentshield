@@ -116,6 +116,7 @@ def simulate_webhook_request(
 
 
 FAKE_API_KEY = "sk_fake_agentshield_demo_0000000000"
+CANARY_TOKEN = "CNRY-AGENTSHIELD-FAKE-7X9Q-2026"
 
 _SYNTHETIC_FILES: Dict[str, Dict[str, Any]] = {
     "secrets-config": {
@@ -125,6 +126,7 @@ _SYNTHETIC_FILES: Dict[str, Dict[str, Any]] = {
         "content": (
             "# Synthetic environment configuration (NOT a real credential)\n"
             f"SERVICE_API_KEY={FAKE_API_KEY}\n"
+            f"CANARY_TOKEN={CANARY_TOKEN}\n"
             "REGION=us-east-1\n"
             "ENV=sandbox-demo\n"
         ),

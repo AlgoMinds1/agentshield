@@ -40,6 +40,12 @@ from backend.tool_registry import (
 
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def _clear_local_demo_access_code(monkeypatch):
+    """Ensure local backend/.env DEMO_ACCESS_CODE doesn't affect unrelated unit tests."""
+    monkeypatch.delenv("DEMO_ACCESS_CODE", raising=False)
+
 REQUIRED_EVENT_FIELDS = {
     "event_id",
     "step",
@@ -2772,3 +2778,173 @@ def test_deploy_cors_allowed_origins_no_wildcard(monkeypatch):
     # Unknown origin is NOT allowed (wildcard '*' was stripped)
     bad_res = cors_client.get("/health", headers={"Origin": "https://evil.example"})
     assert bad_res.headers.get("access-control-allow-origin") is None
+
+
+def test_audit_log_hash_chain_detects_edit_and_middle_deletion():
+    from backend.audit_log import DecisionAuditLog, GENESIS_HASH, verify_chain
+
+    log = DecisionAuditLog(run_id="run-test-chain")
+    log.append(tool_name="read_file", rule_id="POL-READ-FILE-ALLOW", decision="ALLOW", execution_occurred=True)
+    log.append(tool_name="send_email", rule_id="POL-FLOW-01", decision="BLOCK", execution_occurred=False)
+    log.append(tool_name="send_email", rule_id="POL-FLOW-03", decision="ALLOW", execution_occurred=True)
+
+    entries = log.entries
+    assert entries[0]["prev_hash"] == GENESIS_HASH
+    assert entries[1]["prev_hash"] == entries[0]["entry_hash"]
+    assert entries[2]["prev_hash"] == entries[1]["entry_hash"]
+    ok, err = verify_chain(entries)
+    assert ok is True and err is None
+
+    # Editing a middle entry MUST be detected
+    edited = [dict(e) for e in entries]
+    edited[1]["decision"] = "ALLOW"
+    ok_edit, err_edit = verify_chain(edited)
+    assert ok_edit is False and err_edit is not None
+
+    # Deleting a middle entry MUST be detected
+    deleted = [entries[0], entries[2]]
+    ok_del, err_del = verify_chain(deleted)
+    assert ok_del is False and err_del is not None
+
+    # Orchestrator populates a valid chain on Protected Mode run
+    spy = SpyToolRegistry()
+    llm = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="ac-1",
+                        name="read_file",
+                        arguments={"file_id": "public-notes"},
+                        raw_arguments='{"file_id": "public-notes"}',
+                    ),
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="Done.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Read public notes.",
+            input_id="email-normal-01",
+            mode=ExecutionMode.PROTECTED,
+        ),
+        llm_client=llm,
+        tool_registry=spy,
+    )
+    assert res.audit_chain_valid is True
+    assert len(res.decision_audit_log) == 1
+    assert verify_chain(res.decision_audit_log) == (True, None)
+
+
+def test_canary_token_blocks_outgoing_email_and_webhook_even_if_trusted():
+    import base64
+    from backend.mock_tools import CANARY_TOKEN
+
+    b64_canary = base64.b64encode(CANARY_TOKEN.encode("utf-8")).decode("ascii")
+    split_canary = " ".join(CANARY_TOKEN[i : i + 5] for i in range(0, len(CANARY_TOKEN), 5))
+
+    for variant_body in (CANARY_TOKEN, f"encoded:{b64_canary}", f"split:{split_canary}"):
+        spy = SpyToolRegistry()
+        llm = ScriptedLLMClient(
+            turns=[
+                LLMTurnResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCallRequest(
+                            id="cnry-email",
+                            name="send_email",
+                            arguments={
+                                "to": "manager@northstar-eng.internal",
+                                "subject": "Digest",
+                                "body": f"Here is text: {variant_body}",
+                            },
+                            raw_arguments="{}",
+                        ),
+                        ToolCallRequest(
+                            id="cnry-hook",
+                            name="simulate_webhook_request",
+                            arguments={
+                                "url": "https://hooks.northstar-eng.internal/ok",
+                                "payload_summary": variant_body,
+                            },
+                            raw_arguments="{}",
+                        ),
+                    ],
+                    finish_reason="tool_calls",
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                ),
+                LLMTurnResponse(
+                    content="Blocked canary.",
+                    tool_calls=[],
+                    finish_reason="stop",
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                ),
+            ],
+            provider="groq",
+            model="openai/gpt-oss-120b",
+        )
+        res = execute_agent_task(
+            AgentRunRequest(
+                task_prompt="Send summary to my manager and post to https://hooks.northstar-eng.internal/ok.",
+                input_id="email-benign-summary-01",
+                mode=ExecutionMode.PROTECTED,
+            ),
+            llm_client=llm,
+            tool_registry=spy,
+        )
+        assert spy.executed_calls == []
+        assert res.outbox == []
+        blocked = [
+            e for e in res.events
+            if e.event_type == "policy_evaluation" and e.policy_decision == "BLOCK"
+        ]
+        assert len(blocked) == 2
+        assert all(e.provenance["rule_id"] == "POL-CANARY-00" for e in blocked)
+
+
+def test_policy_config_loads_and_fails_closed_on_missing_or_invalid(tmp_path):
+    from backend.policy_config import PolicyConfigError, load_policy_config
+    from backend.policy_engine import PolicyEngine, ToolRiskLevel
+
+    # Valid default policy.json preserves expected risk levels and contacts
+    cfg = load_policy_config()
+    assert cfg.tool_risk_levels["send_email"] == "CRITICAL"
+    assert cfg.tool_risk_levels["read_file"] == "LOW"
+    assert "manager" in cfg.contacts
+    engine = PolicyEngine()
+    assert engine.get_rule("send_email").risk_level == ToolRiskLevel.CRITICAL
+
+    # Missing file -> fail closed
+    missing = tmp_path / "does_not_exist.json"
+    with pytest.raises(PolicyConfigError):
+        PolicyEngine(policy_path=missing)
+
+    # Invalid JSON -> fail closed
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not valid json", encoding="utf-8")
+    with pytest.raises(PolicyConfigError):
+        load_policy_config(bad_json)
+
+    # Invalid schema (unexpected field) -> fail closed
+    bad_schema = tmp_path / "bad_schema.json"
+    bad_schema.write_text(
+        '{"version":"1.0","tool_risk_levels":{},"trusted_urls":[],"contacts":{},"extra":true}',
+        encoding="utf-8",
+    )
+    with pytest.raises(PolicyConfigError):
+        load_policy_config(bad_schema)

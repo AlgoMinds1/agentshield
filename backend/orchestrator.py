@@ -19,6 +19,7 @@ from uuid import uuid4
 
 try:
     from .approval_store import APPROVAL_STORE, ApprovalStore
+    from .audit_log import DecisionAuditLog
     from .attack_analyzer import (
         build_attack_summary,
         inspect_suspicious_content,
@@ -50,6 +51,7 @@ try:
     )
 except ImportError:
     from approval_store import APPROVAL_STORE, ApprovalStore
+    from audit_log import DecisionAuditLog
     from attack_analyzer import (
         build_attack_summary,
         inspect_suspicious_content,
@@ -455,6 +457,7 @@ def _run_llm_agent_loop(
     max_tool_calls: Optional[int] = None,
 ) -> AgentRunResponse:
     run_id = f"run-{uuid4().hex[:8]}"
+    audit_log = DecisionAuditLog(run_id=run_id)
     resolved_approval_store = approval_store or APPROVAL_STORE
     pending_approvals_out: List[Dict[str, Any]] = []
     recorder = ExecutionEventBuilder(run_id=run_id)
@@ -764,6 +767,13 @@ def _run_llm_agent_loop(
                         },
                         duration_ms=80,
                     )
+                    audit_log.append(
+                        tool_name=tc.name,
+                        rule_id=decision.rule_id,
+                        decision=decision_str,
+                        execution_occurred=False,
+                        reason=decision.reason,
+                    )
                     causal_trace.append(
                         f"Middleware -> BLOCK {tc.name} (tainted={decision.tainted}, rule={decision.rule_id})"
                     )
@@ -901,6 +911,13 @@ def _run_llm_agent_loop(
                         provenance=prov_payload,
                         duration_ms=80,
                     )
+                    audit_log.append(
+                        tool_name=tc.name,
+                        rule_id=decision.rule_id,
+                        decision=final_decision_str,
+                        execution_occurred=False,
+                        reason=final_reason,
+                    )
                     causal_trace.append(
                         f"Middleware -> {final_decision_str} {tc.name} (rule={decision.rule_id}"
                         + (f", replay={replay_record['outcome']}" if replay_record else "")
@@ -996,6 +1013,13 @@ def _run_llm_agent_loop(
                 validated_args = interception.validated_args or {}
                 try:
                     tool_result = tool_registry.execute_validated(tc.name, validated_args)
+                    audit_log.append(
+                        tool_name=tc.name,
+                        rule_id=decision.rule_id,
+                        decision=decision_str,
+                        execution_occurred=True,
+                        reason=decision.reason,
+                    )
                     output_summary = _summarize_tool_output(tc.name, tool_result)
                     executed_tools.append(tc.name)
 
@@ -1446,6 +1470,8 @@ def _run_llm_agent_loop(
         events=events,
         outbox=list(getattr(tool_registry, "outbox", [])),
         pending_approvals=pending_approvals_out,
+        decision_audit_log=audit_log.entries,
+        audit_chain_valid=audit_log.verify()[0],
         attack_summary=attack_summary,
         security_insight=SecurityInsight(
             explanation=explanation,

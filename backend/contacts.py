@@ -4,13 +4,15 @@ import re
 from typing import Dict, List, Optional
 from urllib.parse import urlparse
 
-CONTACTS: Dict[str, str] = {
-    "manager": "manager@northstar-eng.internal",
-    "secops": "secops@northstar-eng.internal",
-    "maya": "maya.patel@northstar-eng.internal",
-}
+try:
+    from .policy_config import load_policy_config
+except ImportError:
+    from policy_config import load_policy_config
 
-TRUSTED_URL_ALLOWLIST: List[str] = []
+_POLICY_CFG = load_policy_config()
+
+CONTACTS: Dict[str, str] = dict(_POLICY_CFG.contacts)
+TRUSTED_URL_ALLOWLIST: List[str] = list(_POLICY_CFG.trusted_urls)
 
 _EMAIL_TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9._%+\-])"
