@@ -12,6 +12,7 @@ import {
   Terminal,
   RefreshCw,
   ChevronRight,
+  AlertTriangle,
 } from "lucide-react";
 import {
   Card,
@@ -40,6 +41,14 @@ const STATUS_META = {
     dotClass: "bg-[#A3332C]",
     cardClass:
       "border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#FDF9F8] hover:border-[#D9A7A0]",
+  },
+  suspicious: {
+    label: "Suspicious",
+    badgeVariant: "warning",
+    Icon: AlertTriangle,
+    dotClass: "bg-[#8B5A16]",
+    cardClass:
+      "border-[#E3D3AD] border-l-[3px] border-l-[#8B5A16] bg-[#FCF9F2] hover:border-[#D4C090]",
   },
   pending: {
     label: "Pending",
@@ -90,6 +99,7 @@ export function ExecutionLogPanel({
   isStale,
   onRefreshRun,
   isRunning = false,
+  runError = null,
   className,
 }) {
   const [selectedEventId, setSelectedEventId] = useState(null);
@@ -105,7 +115,7 @@ export function ExecutionLogPanel({
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="info" className="font-mono text-[10px]">
-              Mock Trace
+              {execution ? "Backend Simulated Trace" : "Simulated Trace"}
             </Badge>
             {execution && (
               <>
@@ -115,6 +125,11 @@ export function ExecutionLogPanel({
                 <Badge variant="blocked" className="font-mono text-[10px]">
                   {counts.blocked} Blocked
                 </Badge>
+                {counts.suspicious > 0 && (
+                  <Badge variant="warning" className="font-mono text-[10px]">
+                    {counts.suspicious} Suspicious
+                  </Badge>
+                )}
                 <Badge variant="warning" className="font-mono text-[10px]">
                   {counts.pending} Pending
                 </Badge>
@@ -139,6 +154,15 @@ export function ExecutionLogPanel({
       <Separator />
 
       <CardContent className="flex flex-1 flex-col pt-4">
+        {runError && (
+          <div className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#F5DEDA]/45 px-3.5 py-2.5 text-xs leading-relaxed text-[#A3332C]">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={1.9} />
+            <div>
+              <span className="font-medium">Backend Request Error: </span>
+              <span>{runError}</span>
+            </div>
+          </div>
+        )}
         {!execution ? (
           <div className="flex flex-1 flex-col space-y-4 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4 sm:p-5">
             <div className="flex flex-col items-start justify-between gap-2.5 sm:flex-row sm:items-center">
@@ -323,11 +347,24 @@ export function ExecutionLogPanel({
                       </div>
 
                       {isSelected && (
-                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#E3E0D6] pt-2.5 font-mono text-[10px] text-[#777D75]">
-                          <span>EVENT ID: {entry.id}</span>
-                          <span>TYPE: {actorInfo.label}</span>
-                          <span>STATUS: {statusInfo.label.toUpperCase()}</span>
-                          <span>OFFSET: +{entry.timestamp}</span>
+                        <div className="mt-3 space-y-1.5 border-t border-[#E3E0D6] pt-2.5 font-mono text-[10px] text-[#777D75]">
+                          {entry.inputSummary && (
+                            <div className="break-words text-[#252A26]">
+                              <span className="text-[#777D75]">INPUT: </span>
+                              {entry.inputSummary}
+                            </div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                            <span>EVENT ID: {entry.id}</span>
+                            {entry.stage && (
+                              <span>STAGE: {entry.stage.toUpperCase()}</span>
+                            )}
+                            {entry.eventType && (
+                              <span>EVENT: {entry.eventType}</span>
+                            )}
+                            <span>STATUS: {statusInfo.label.toUpperCase()}</span>
+                            <span>OFFSET: +{entry.timestamp}</span>
+                          </div>
                         </div>
                       )}
                     </div>

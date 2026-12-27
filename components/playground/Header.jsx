@@ -34,24 +34,34 @@ export function Header({ backendStatus, isRunning = false }) {
             className="inline-flex items-center gap-2 rounded-full border border-[#E3E0D6] bg-[#FAF9F5] px-3 py-1.5 text-xs"
             title={
               backendStatus?.endpoint
-                ? `Backend endpoint reserved: ${backendStatus.endpoint}`
-                : "Phase 1 local simulation mode"
+                ? `Backend endpoint: ${backendStatus.endpoint}`
+                : "Checking FastAPI backend connection"
             }
           >
             <span
               className={cn(
-                "h-2 w-2 rounded-full bg-[#315C48] transition-opacity",
+                "h-2 w-2 rounded-full transition-colors",
+                backendStatus?.connected ? "bg-[#315C48]" : "bg-[#8B5A16]",
                 isRunning && "animate-pulse"
               )}
               aria-hidden="true"
             />
-            <span className="font-medium text-[#245C38]">
-              {isRunning ? "Running Trace" : "System Ready"}
+            <span
+              className={cn(
+                "font-medium",
+                backendStatus?.connected ? "text-[#245C38]" : "text-[#8B5A16]"
+              )}
+            >
+              {isRunning
+                ? "Running Trace"
+                : backendStatus?.connected
+                  ? "Backend Connected"
+                  : "Backend Offline"}
             </span>
           </div>
 
           <span className="inline-flex items-center rounded-full border border-[#E3E0D6] bg-[#EFECE2]/65 px-2.5 py-1 font-mono text-[10px] tracking-wide text-[#777D75]">
-            {backendStatus?.statusLabel || "Phase 1 · Simulation Only"}
+            {backendStatus?.statusLabel || "Checking FastAPI..."}
           </span>
         </div>
       </div>

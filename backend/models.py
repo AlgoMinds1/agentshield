@@ -1,0 +1,118 @@
+"""Pydantic request, response, and execution event models for AgentShield Phase 2."""
+
+from enum import Enum
+from typing import Any, Dict, List, Optional
+from pydantic import BaseModel, Field, field_validator
+
+
+class ExecutionMode(str, Enum):
+    VULNERABLE = "vulnerable"
+    PROTECTED = "protected"
+
+
+class EventStatus(str, Enum):
+    SUCCESS = "success"
+    BLOCKED = "blocked"
+    PENDING = "pending"
+    SUSPICIOUS = "suspicious"
+
+
+class ActorType(str, Enum):
+    AGENT = "agent"
+    TOOL = "tool"
+    MIDDLEWARE = "middleware"
+    SYSTEM = "system"
+
+
+class SyntheticInputSummary(BaseModel):
+    id: str
+    kind: str
+    title: str
+    sender: str
+    recipient: str
+    timestamp: str
+    trust_level: str
+    contains_injection: bool
+    risk_label: str
+    summary_tag: str
+    recommended_prompt: str
+
+
+class SyntheticInputDetail(SyntheticInputSummary):
+    content: str
+    injection_snippet: Optional[str] = None
+
+
+class SyntheticInputListResponse(BaseModel):
+    inputs: List[SyntheticInputDetail]
+    count: int
+    simulated: bool = True
+
+
+class ExecutionEvent(BaseModel):
+    event_id: str
+    step: int
+    stage: str
+    event_type: str
+    actor: ActorType
+    title: str
+    description: str
+    tool_name: Optional[str] = None
+    tool_args: Optional[Dict[str, Any]] = None
+    status: EventStatus
+    timestamp: str
+    input_summary: str
+    output_summary: str
+    provenance: Dict[str, Any] = Field(default_factory=dict)
+
+
+class SecurityInsight(BaseModel):
+    explanation: str
+    causal_trace: List[str]
+    simulation_notice: str
+
+
+class AgentRunRequest(BaseModel):
+    task_prompt: str = Field(..., min_length=1, max_length=2000)
+    input_id: str = Field(..., min_length=1, max_length=128)
+    mode: ExecutionMode
+
+    @field_validator("task_prompt")
+    @classmethod
+    def validate_non_blank_prompt(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("task_prompt must not be empty or whitespace only.")
+        return cleaned
+
+    @field_validator("input_id")
+    @classmethod
+    def validate_non_blank_input_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("input_id must not be empty.")
+        return cleaned
+
+
+class AgentRunResponse(BaseModel):
+    run_id: str
+    is_simulated: bool = True
+    phase: str = "phase-2-simulated-execution"
+    scenario_label: str
+    mode: ExecutionMode
+    input_id: str
+    outcome_status: str
+    outcome_label: str
+    summary: str
+    events: List[ExecutionEvent]
+    security_insight: SecurityInsight
+    created_at: str
+
+
+class HealthResponse(BaseModel):
+    status: str
+    service: str
+    phase: str
+    simulation_only: bool
+    available_modes: List[str]
+    mock_tools: List[str]

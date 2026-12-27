@@ -141,14 +141,14 @@ export function ResultsPanel({ execution }) {
                 </div>
               </div>
               <Badge variant="info" className="font-mono text-[10px]">
-                Phase 2
+                Phase 3
               </Badge>
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-[#777D75]">
               {execution
                 ? execution.securityPlaceholder.explanation
-                : "Reserved for FastAPI policy engine rationale, risk classification, and mitigation details."}
+                : "Reserved for live FastAPI policy engine rationale, risk classification, and mitigation details."}
             </p>
           </div>
 
@@ -168,7 +168,7 @@ export function ResultsPanel({ execution }) {
                 </div>
               </div>
               <Badge variant="info" className="font-mono text-[10px]">
-                Phase 2
+                Phase 3
               </Badge>
             </div>
 

@@ -117,10 +117,10 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
           />
           <span>
             <span className="font-medium text-[#252A26]">
-              Phase 1 Placeholder:
+              Phase 2 Simulated Execution:
             </span>{" "}
-            Both modes display static synthetic simulation previews until
-            FastAPI security middleware is connected.
+            Requests run through separated FastAPI execution paths with mock
+            tools. Live LLM and active security middleware arrive in Phase 3.
           </span>
         </div>
       </CardContent>

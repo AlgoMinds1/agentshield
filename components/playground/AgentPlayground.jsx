@@ -19,12 +19,17 @@ import {
   DEFAULT_TASK_PROMPT,
   SYNTHETIC_INPUTS,
 } from "@/data/syntheticInputs";
-import { getMockExecutionForScenario } from "@/data/mockExecutions";
-import { checkBackendStatus, submitAgentRunPlaceholder } from "@/lib/api";
+import {
+  checkBackendStatus,
+  fetchSyntheticInputById,
+  fetchSyntheticInputs,
+  runAgentTask,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 export function AgentPlayground() {
   const [taskPrompt, setTaskPrompt] = useState(DEFAULT_TASK_PROMPT);
+  const [inputs, setInputs] = useState(SYNTHETIC_INPUTS);
   const [selectedInputId, setSelectedInputId] = useState(
     SYNTHETIC_INPUTS[0].id
   );
@@ -32,22 +37,38 @@ export function AgentPlayground() {
   const [execution, setExecution] = useState(null);
   const [lastRunConfig, setLastRunConfig] = useState(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [runError, setRunError] = useState(null);
   const [backendStatus, setBackendStatus] = useState(null);
   const [mobileTab, setMobileTab] = useState("configure");
 
   useEffect(() => {
     let active = true;
-    checkBackendStatus().then((status) => {
-      if (active) setBackendStatus(status);
-    });
+
+    async function initBackend() {
+      const status = await checkBackendStatus();
+      if (!active) return;
+      setBackendStatus(status);
+
+      if (status.connected) {
+        try {
+          const backendInputs = await fetchSyntheticInputs();
+          if (active && backendInputs.length > 0) {
+            setInputs(backendInputs);
+          }
+        } catch {
+          // Keep initial fallback synthetic metadata if input list fetch fails
+        }
+      }
+    }
+
+    initBackend();
     return () => {
       active = false;
     };
   }, []);
 
   const selectedInput =
-    SYNTHETIC_INPUTS.find((item) => item.id === selectedInputId) ||
-    SYNTHETIC_INPUTS[0];
+    inputs.find((item) => item.id === selectedInputId) || inputs[0];
 
   const isStale =
     Boolean(execution) &&
@@ -58,44 +79,64 @@ export function AgentPlayground() {
 
   const canRun = taskPrompt.trim().length > 0 && !isRunning;
 
+  async function handleSelectInput(inputId) {
+    setSelectedInputId(inputId);
+    if (!backendStatus?.connected) return;
+
+    try {
+      const detail = await fetchSyntheticInputById(inputId);
+      setInputs((prev) =>
+        prev.map((item) => (item.id === inputId ? detail : item))
+      );
+    } catch {
+      // Preserve existing record if backend lookup fails
+    }
+  }
+
   async function handleRunAgent() {
     const trimmedPrompt = taskPrompt.trim();
     if (!trimmedPrompt || isRunning) return;
 
     setIsRunning(true);
+    setRunError(null);
 
-    const [, mockResult] = await Promise.all([
-      new Promise((resolve) => setTimeout(resolve, 220)),
-      submitAgentRunPlaceholder({
+    try {
+      const result = await runAgentTask({
         taskPrompt: trimmedPrompt,
         inputId: selectedInput.id,
         mode: selectedMode,
-      }).then(() =>
-        getMockExecutionForScenario({
-          input: selectedInput,
-          mode: selectedMode,
-          taskPrompt: trimmedPrompt,
-        })
-      ),
-    ]);
+      });
 
-    setExecution(mockResult);
-    setLastRunConfig({
-      inputId: selectedInput.id,
-      mode: selectedMode,
-      taskPrompt: trimmedPrompt,
-    });
-    setIsRunning(false);
-
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setMobileTab("telemetry");
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      setExecution(result);
+      setLastRunConfig({
+        inputId: selectedInput.id,
+        mode: selectedMode,
+        taskPrompt: trimmedPrompt,
+      });
+      setBackendStatus((prev) => ({
+        ...prev,
+        connected: true,
+        statusLabel: "Phase 2 · FastAPI Simulated Execution",
+      }));
+    } catch (err) {
+      setRunError(
+        err?.message || "Failed to execute simulated agent run on FastAPI."
+      );
+      const refreshed = await checkBackendStatus();
+      setBackendStatus(refreshed);
+    } finally {
+      setIsRunning(false);
+      if (typeof window !== "undefined" && window.innerWidth < 1024) {
+        setMobileTab("telemetry");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   }
 
   function handleReset() {
     setExecution(null);
     setLastRunConfig(null);
+    setRunError(null);
   }
 
   return (
@@ -115,7 +156,10 @@ export function AgentPlayground() {
                 : "text-[#777D75] hover:text-[#252A26]"
             )}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#315C48]" strokeWidth={1.75} />
+            <SlidersHorizontal
+              className="h-3.5 w-3.5 text-[#315C48]"
+              strokeWidth={1.75}
+            />
             <span>Configure</span>
           </button>
           <button
@@ -128,7 +172,10 @@ export function AgentPlayground() {
                 : "text-[#777D75] hover:text-[#252A26]"
             )}
           >
-            <Activity className="h-3.5 w-3.5 text-[#315C48]" strokeWidth={1.75} />
+            <Activity
+              className="h-3.5 w-3.5 text-[#315C48]"
+              strokeWidth={1.75}
+            />
             <span>Trace &amp; Results</span>
             {execution && (
               <span
@@ -160,7 +207,7 @@ export function AgentPlayground() {
               onChangePrompt={setTaskPrompt}
               onRunAgent={handleRunAgent}
               onReset={handleReset}
-              hasRun={Boolean(execution)}
+              hasRun={Boolean(execution) || Boolean(runError)}
               isRunning={isRunning}
             />
 
@@ -170,8 +217,9 @@ export function AgentPlayground() {
             />
 
             <InputSelectorPanel
+              inputs={inputs}
               selectedInputId={selectedInputId}
-              onSelectInput={setSelectedInputId}
+              onSelectInput={handleSelectInput}
               className="flex-1"
             />
           </div>
@@ -188,6 +236,7 @@ export function AgentPlayground() {
               isStale={isStale}
               onRefreshRun={handleRunAgent}
               isRunning={isRunning}
+              runError={runError}
               className="flex-1"
             />
             <ResultsPanel execution={execution} />
@@ -221,7 +270,7 @@ export function AgentPlayground() {
           </div>
 
           <div className="flex shrink-0 items-center gap-2">
-            {execution && (
+            {(execution || runError) && (
               <Button
                 type="button"
                 variant="outline"

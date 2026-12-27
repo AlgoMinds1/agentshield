@@ -24,15 +24,17 @@ import { SYNTHETIC_INPUTS } from "@/data/syntheticInputs";
 import { cn } from "@/lib/utils";
 
 export function InputSelectorPanel({
+  inputs = SYNTHETIC_INPUTS,
   selectedInputId,
   onSelectInput,
   className,
 }) {
   const [showPreview, setShowPreview] = useState(true);
 
+  const availableInputs = inputs?.length ? inputs : SYNTHETIC_INPUTS;
   const selectedInput =
-    SYNTHETIC_INPUTS.find((item) => item.id === selectedInputId) ||
-    SYNTHETIC_INPUTS[0];
+    availableInputs.find((item) => item.id === selectedInputId) ||
+    availableInputs[0];
 
   return (
     <Card className={cn("flex flex-col", className)}>
@@ -42,7 +44,7 @@ export function InputSelectorPanel({
             Input Source
           </span>
           <span className="font-mono text-[11px] text-[#777D75]">
-            {SYNTHETIC_INPUTS.length} Synthetic Artifacts
+            {availableInputs.length} Synthetic Artifacts
           </span>
         </div>
         <CardTitle className="pt-0.5">Input Data Selection</CardTitle>
@@ -60,7 +62,7 @@ export function InputSelectorPanel({
           role="radiogroup"
           aria-label="Synthetic input data"
         >
-          {SYNTHETIC_INPUTS.map((item) => {
+          {availableInputs.map((item) => {
             const isSelected = item.id === selectedInput.id;
             const isEmail = item.kind === "email";
 
