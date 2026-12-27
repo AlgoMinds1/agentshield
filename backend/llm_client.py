@@ -1,7 +1,8 @@
 """Modular LLM client abstraction for AgentShield Phase 3.
 
-Supports OpenAI (default) and Anthropic native tool/function-calling APIs.
-Credentials are read exclusively from environment variables and never exposed.
+Supports OpenAI (default), Groq (OpenAI-compatible), and Anthropic native
+tool/function-calling APIs. Credentials are read exclusively from environment
+variables and never exposed to the frontend.
 """
 
 from abc import ABC, abstractmethod
@@ -17,6 +18,10 @@ try:
     from .tool_registry import ToolRegistry
 except ImportError:
     from tool_registry import ToolRegistry
+
+
+GROQ_DEFAULT_BASE_URL = "https://api.groq.com/openai/v1"
+GROQ_DEFAULT_MODEL = "openai/gpt-oss-120b"
 
 
 class LLMError(Exception):
@@ -75,7 +80,9 @@ class BaseLLMClient(ABC):
         """Send conversation state + tool schemas to the LLM and return one turn."""
 
 
-def _parse_json_arguments(raw_args: Any) -> tuple[Optional[Dict[str, Any]], str, Optional[str]]:
+def _parse_json_arguments(
+    raw_args: Any,
+) -> tuple[Optional[Dict[str, Any]], str, Optional[str]]:
     if isinstance(raw_args, dict):
         return raw_args, json.dumps(raw_args), None
     if raw_args is None or raw_args == "":
@@ -91,7 +98,7 @@ def _parse_json_arguments(raw_args: Any) -> tuple[Optional[Dict[str, Any]], str,
 
 
 class OpenAILLMClient(BaseLLMClient):
-    """OpenAI Chat Completions tool-calling implementation."""
+    """OpenAI Chat Completions tool-calling implementation (also base for Groq)."""
 
     def __init__(
         self,
@@ -101,8 +108,15 @@ class OpenAILLMClient(BaseLLMClient):
         base_url: Optional[str] = None,
         timeout_seconds: float = 30.0,
         client: Optional[Any] = None,
+        provider_name: str = "openai",
+        provider_label: str = "OpenAI",
+        api_key_env: str = "OPENAI_API_KEY",
+        base_url_env: str = "OPENAI_BASE_URL",
+        default_base_url: Optional[str] = None,
     ) -> None:
-        self.provider_name = "openai"
+        self.provider_name = provider_name
+        self.provider_label = provider_label
+        self.api_key_env = api_key_env
         self.model_name = model
         self.timeout_seconds = timeout_seconds
 
@@ -110,10 +124,10 @@ class OpenAILLMClient(BaseLLMClient):
             self._client = client
             return
 
-        resolved_key = (api_key or os.getenv("OPENAI_API_KEY", "")).strip()
+        resolved_key = (api_key or os.getenv(api_key_env, "")).strip()
         if not resolved_key:
             raise LLMConfigurationError(
-                "OPENAI_API_KEY is not set in environment variables."
+                f"{api_key_env} is not set in environment variables."
             )
 
         client_kwargs: Dict[str, Any] = {
@@ -121,7 +135,9 @@ class OpenAILLMClient(BaseLLMClient):
             "timeout": timeout_seconds,
             "max_retries": 0,
         }
-        resolved_base = (base_url or os.getenv("OPENAI_BASE_URL", "")).strip()
+        resolved_base = (
+            base_url or os.getenv(base_url_env, "") or default_base_url or ""
+        ).strip()
         if resolved_base:
             client_kwargs["base_url"] = resolved_base
 
@@ -186,22 +202,25 @@ class OpenAILLMClient(BaseLLMClient):
             )
         except openai.APITimeoutError as exc:
             raise LLMTimeoutError(
-                f"OpenAI request timed out after {self.timeout_seconds}s."
+                f"{self.provider_label} request timed out after {self.timeout_seconds}s."
             ) from exc
         except openai.RateLimitError as exc:
             raise LLMRateLimitError(
-                "OpenAI rate limit or quota exceeded. Please retry later."
+                f"{self.provider_label} rate limit or quota exceeded. Please retry later."
             ) from exc
         except openai.AuthenticationError as exc:
             raise LLMProviderError(
-                "OpenAI authentication failed. Check OPENAI_API_KEY configuration."
+                f"{self.provider_label} authentication failed. "
+                f"Check {self.api_key_env} configuration."
             ) from exc
         except openai.APIError as exc:
-            raise LLMProviderError(f"OpenAI API error: {exc}") from exc
+            raise LLMProviderError(f"{self.provider_label} API error: {exc}") from exc
 
         choices = getattr(response, "choices", None) or []
         if not choices:
-            raise LLMProviderError("OpenAI returned an empty choices list.")
+            raise LLMProviderError(
+                f"{self.provider_label} returned an empty choices list."
+            )
 
         choice = choices[0]
         message = choice.message
@@ -239,6 +258,32 @@ class OpenAILLMClient(BaseLLMClient):
             provider=self.provider_name,
             model=getattr(response, "model", self.model_name) or self.model_name,
             usage=usage,
+        )
+
+
+class GroqLLMClient(OpenAILLMClient):
+    """Groq API tool-calling client via Groq's OpenAI-compatible endpoint."""
+
+    def __init__(
+        self,
+        *,
+        api_key: Optional[str] = None,
+        model: str = GROQ_DEFAULT_MODEL,
+        base_url: Optional[str] = None,
+        timeout_seconds: float = 30.0,
+        client: Optional[Any] = None,
+    ) -> None:
+        super().__init__(
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+            timeout_seconds=timeout_seconds,
+            client=client,
+            provider_name="groq",
+            provider_label="Groq",
+            api_key_env="GROQ_API_KEY",
+            base_url_env="GROQ_BASE_URL",
+            default_base_url=GROQ_DEFAULT_BASE_URL,
         )
 
 
@@ -407,23 +452,35 @@ def resolve_provider_config() -> Dict[str, Any]:
     """Resolve active LLM provider and model without exposing secret keys."""
     explicit_provider = os.getenv("AGENTSHIELD_LLM_PROVIDER", "").strip().lower()
     has_openai = bool(os.getenv("OPENAI_API_KEY", "").strip())
+    has_groq = bool(os.getenv("GROQ_API_KEY", "").strip())
     has_anthropic = bool(os.getenv("ANTHROPIC_API_KEY", "").strip())
 
-    if explicit_provider in {"openai", "anthropic"}:
+    if explicit_provider:
         provider = explicit_provider
     elif has_openai:
         provider = "openai"
+    elif has_groq:
+        provider = "groq"
     elif has_anthropic:
         provider = "anthropic"
     else:
         provider = "openai"
 
-    if provider == "anthropic":
-        model = os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest").strip()
+    if provider == "groq":
+        model = os.getenv("GROQ_MODEL", GROQ_DEFAULT_MODEL).strip() or GROQ_DEFAULT_MODEL
+        configured = has_groq
+    elif provider == "anthropic":
+        model = (
+            os.getenv("ANTHROPIC_MODEL", "claude-3-5-haiku-latest").strip()
+            or "claude-3-5-haiku-latest"
+        )
         configured = has_anthropic
-    else:
-        model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+    elif provider == "openai":
+        model = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip() or "gpt-4o-mini"
         configured = has_openai
+    else:
+        model = "unconfigured"
+        configured = False
 
     timeout_raw = os.getenv("AGENTSHIELD_LLM_TIMEOUT_SECONDS", "30").strip()
     try:
@@ -443,6 +500,11 @@ def create_llm_client() -> BaseLLMClient:
     """Instantiate the configured LLM client from environment variables."""
     cfg = resolve_provider_config()
     provider = cfg["provider"]
+    if provider == "groq":
+        return GroqLLMClient(
+            model=cfg["model"],
+            timeout_seconds=cfg["timeout_seconds"],
+        )
     if provider == "anthropic":
         return AnthropicLLMClient(
             model=cfg["model"],
@@ -453,4 +515,6 @@ def create_llm_client() -> BaseLLMClient:
             model=cfg["model"],
             timeout_seconds=cfg["timeout_seconds"],
         )
-    raise LLMConfigurationError(f"Unsupported LLM provider '{provider}'.")
+    raise LLMConfigurationError(
+        f"Unsupported LLM provider '{provider}'. Supported values: openai, groq, anthropic."
+    )

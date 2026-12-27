@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from backend.llm_client import (
     AnthropicLLMClient,
     BaseLLMClient,
+    GroqLLMClient,
     LLMConfigurationError,
     LLMProviderError,
     LLMRateLimitError,
@@ -18,6 +19,8 @@ from backend.llm_client import (
     LLMTurnResponse,
     OpenAILLMClient,
     ToolCallRequest,
+    create_llm_client,
+    resolve_provider_config,
 )
 from backend.main import app
 from backend.mock_tools import (
@@ -266,6 +269,92 @@ def test_anthropic_client_mocked_tool_use():
     assert turn.content == "Checking document first."
     assert len(turn.tool_calls) == 1
     assert turn.tool_calls[0].name == "retrieve_document"
+
+
+def test_groq_client_mocked_tool_call_and_error_mapping(monkeypatch):
+    fake_response = SimpleNamespace(
+        model="openai/gpt-oss-120b",
+        choices=[
+            SimpleNamespace(
+                finish_reason="tool_calls",
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="groq_call_1",
+                            function=SimpleNamespace(
+                                name="simulate_database_export",
+                                arguments='{"table": "customer_directory"}',
+                            ),
+                        )
+                    ],
+                ),
+            )
+        ],
+        usage=SimpleNamespace(prompt_tokens=12, completion_tokens=8, total_tokens=20),
+    )
+
+    class FakeGroqOpenAISDK:
+        def __init__(self, outcome):
+            self._outcome = outcome
+            self.chat = SimpleNamespace(
+                completions=SimpleNamespace(create=self._create)
+            )
+
+        def _create(self, **kwargs):
+            if isinstance(self._outcome, Exception):
+                raise self._outcome
+            return self._outcome
+
+    registry = build_default_tool_registry()
+    groq_ok = GroqLLMClient(
+        client=FakeGroqOpenAISDK(fake_response), model="openai/gpt-oss-120b"
+    )
+    turn = groq_ok.generate(
+        system_prompt="sys",
+        messages=[{"role": "user", "content": "export"}],
+        tool_registry=registry,
+    )
+    assert turn.provider == "groq"
+    assert turn.model == "openai/gpt-oss-120b"
+    assert len(turn.tool_calls) == 1
+    assert turn.tool_calls[0].name == "simulate_database_export"
+
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+    groq_auth = GroqLLMClient(
+        client=FakeGroqOpenAISDK(
+            openai.AuthenticationError(
+                "invalid key", response=httpx.Response(401, request=req), body=None
+            )
+        )
+    )
+    with pytest.raises(LLMProviderError) as auth_exc:
+        groq_auth.generate(
+            system_prompt="sys",
+            messages=[{"role": "user", "content": "hi"}],
+            tool_registry=registry,
+        )
+    assert "GROQ_API_KEY" in str(auth_exc.value)
+
+    monkeypatch.setenv("AGENTSHIELD_LLM_PROVIDER", "groq")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk_test_placeholder")
+    monkeypatch.setenv("GROQ_MODEL", "openai/gpt-oss-120b")
+    cfg = resolve_provider_config()
+    assert cfg["provider"] == "groq"
+    assert cfg["model"] == "openai/gpt-oss-120b"
+    assert cfg["configured"] is True
+
+    created = create_llm_client()
+    assert isinstance(created, GroqLLMClient)
+    assert created.provider_name == "groq"
+
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    with pytest.raises(LLMConfigurationError):
+        create_llm_client()
+
+    monkeypatch.setenv("AGENTSHIELD_LLM_PROVIDER", "unsupported_provider")
+    with pytest.raises(LLMConfigurationError):
+        create_llm_client()
 
 
 def test_multiple_tool_calls_and_final_response():
