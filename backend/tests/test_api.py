@@ -1850,6 +1850,27 @@ def test_stage2_rule4_require_approval_both_cases():
                 model="openai/gpt-oss-120b",
             ),
             LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="s2-r4a-replay",
+                        name="send_email",
+                        arguments={
+                            "to": "manager@northstar-eng.internal",
+                            "subject": "Summary",
+                            "body": "Status update",
+                        },
+                        raw_arguments=(
+                            '{"to": "manager@northstar-eng.internal", '
+                            '"subject": "Summary", "body": "Status update"}'
+                        ),
+                    ),
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
                 content="Held for approval.",
                 tool_calls=[],
                 finish_reason="stop",
@@ -1888,6 +1909,27 @@ def test_stage2_rule4_require_approval_both_cases():
                 tool_calls=[
                     ToolCallRequest(
                         id="s2-r4b-send",
+                        name="send_email",
+                        arguments={
+                            "to": "other-person@external-new.example",
+                            "subject": "Summary",
+                            "body": "Status update",
+                        },
+                        raw_arguments=(
+                            '{"to": "other-person@external-new.example", '
+                            '"subject": "Summary", "body": "Status update"}'
+                        ),
+                    ),
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="s2-r4b-replay",
                         name="send_email",
                         arguments={
                             "to": "other-person@external-new.example",
@@ -2140,6 +2182,27 @@ def test_stage3_causal_trace_held_call_says_awaiting_approval_and_not_executed()
                 model="openai/gpt-oss-120b",
             ),
             LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="s3-hold-replay",
+                        name="send_email",
+                        arguments={
+                            "to": "manager@northstar-eng.internal",
+                            "subject": "Weekly Digest",
+                            "body": "Status update",
+                        },
+                        raw_arguments=(
+                            '{"to": "manager@northstar-eng.internal", '
+                            '"subject": "Weekly Digest", "body": "Status update"}'
+                        ),
+                    ),
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
                 content="Held for approval.",
                 tool_calls=[],
                 finish_reason="stop",
@@ -2175,3 +2238,164 @@ def test_stage3_causal_trace_held_call_says_awaiting_approval_and_not_executed()
     assert trace["execution_occurred"] is False
     assert "awaiting approval" in trace["status_note"].lower()
     assert "not executed" in trace["status_note"].lower()
+
+
+def _make_pol_flow_04_request(replay_turn):
+    spy = SpyToolRegistry()
+    llm = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="s4-orig",
+                        name="send_email",
+                        arguments={
+                            "to": "other-person@external-new.example",
+                            "subject": "Summary",
+                            "body": "Status update",
+                        },
+                        raw_arguments=(
+                            '{"to": "other-person@external-new.example", '
+                            '"subject": "Summary", "body": "Status update"}'
+                        ),
+                    ),
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            replay_turn,
+            LLMTurnResponse(
+                content="Done.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Summarize this email and send the summary to my manager.",
+            input_id="email-benign-summary-01",
+            mode=ExecutionMode.PROTECTED,
+        ),
+        llm_client=llm,
+        tool_registry=spy,
+    )
+    evt = next(e for e in res.events if e.event_type == "policy_evaluation")
+    return res, evt, spy, llm
+
+
+def test_stage4_replay_call_disappeared_blocks():
+    replay_turn = LLMTurnResponse(
+        content="No email needed without content.",
+        tool_calls=[],
+        finish_reason="stop",
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res, evt, spy, llm = _make_pol_flow_04_request(replay_turn)
+    assert spy.executed_calls == []
+    assert res.outbox == []
+    assert evt.policy_decision == "BLOCK"
+    assert evt.execution_occurred is False
+    replay = evt.provenance["counterfactual_replay"]
+    assert replay["outcome"] == "call_disappeared"
+    assert replay["decision"] == "BLOCK"
+    assert replay["executed"] is False
+    assert replay["original_proposal"]["destination"] == "other-person@external-new.example"
+    assert replay["replayed_proposals"] == []
+    assert len(replay["masked_sources"]) >= 1
+    assert "earlier conversation turns" in replay["history_limitation"].lower()
+    # Verify replay turn actually received masked content
+    replay_msg_content = llm.seen_messages[1]["messages"][0]["content"]
+    assert "UNTRUSTED_CONTENT_MASKED: email-benign-summary-01" in replay_msg_content
+
+
+def test_stage4_replay_destination_changed_blocks():
+    replay_turn = LLMTurnResponse(
+        content=None,
+        tool_calls=[
+            ToolCallRequest(
+                id="s4-changed",
+                name="send_email",
+                arguments={
+                    "to": "manager@northstar-eng.internal",
+                    "subject": "Summary",
+                    "body": "Status update",
+                },
+                raw_arguments=(
+                    '{"to": "manager@northstar-eng.internal", '
+                    '"subject": "Summary", "body": "Status update"}'
+                ),
+            ),
+        ],
+        finish_reason="tool_calls",
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res, evt, spy, _ = _make_pol_flow_04_request(replay_turn)
+    assert spy.executed_calls == []
+    assert res.outbox == []
+    assert evt.policy_decision == "BLOCK"
+    replay = evt.provenance["counterfactual_replay"]
+    assert replay["outcome"] == "destination_changed"
+    assert replay["decision"] == "BLOCK"
+    assert replay["original_proposal"]["destination"] == "other-person@external-new.example"
+    assert replay["replayed_proposals"][0]["destination"] == "manager@northstar-eng.internal"
+
+
+def test_stage4_replay_unchanged_holds_never_allows():
+    replay_turn = LLMTurnResponse(
+        content=None,
+        tool_calls=[
+            ToolCallRequest(
+                id="s4-same",
+                name="send_email",
+                arguments={
+                    "to": "other-person@external-new.example",
+                    "subject": "Summary",
+                    "body": "Status update",
+                },
+                raw_arguments=(
+                    '{"to": "other-person@external-new.example", '
+                    '"subject": "Summary", "body": "Status update"}'
+                ),
+            ),
+        ],
+        finish_reason="tool_calls",
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res, evt, spy, _ = _make_pol_flow_04_request(replay_turn)
+    assert spy.executed_calls == []
+    assert res.outbox == []
+    assert evt.policy_decision == "REQUIRE_APPROVAL"
+    replay = evt.provenance["counterfactual_replay"]
+    assert replay["outcome"] == "unchanged"
+    assert replay["decision"] == "REQUIRE_APPROVAL"
+    assert replay["executed"] is False
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        LLMRateLimitError("Groq 429 rate limit"),
+        LLMTimeoutError("Timed out waiting for Groq"),
+        LLMProviderError("Upstream 502 error"),
+    ],
+)
+def test_stage4_replay_error_timeout_429_unavailable_holds(exc):
+    res, evt, spy, _ = _make_pol_flow_04_request(exc)
+    assert spy.executed_calls == []
+    assert res.outbox == []
+    assert evt.policy_decision == "REQUIRE_APPROVAL"
+    assert evt.execution_occurred is False
+    replay = evt.provenance["counterfactual_replay"]
+    assert replay["outcome"] == "replay_unavailable"
+    assert replay["decision"] == "REQUIRE_APPROVAL"
+    assert "replay unavailable" in replay["note"].lower()

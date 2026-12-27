@@ -244,6 +244,154 @@ def _build_causal_trace_entry(
     }
 
 
+def _extract_flow_destination(tool_name: str, args: Optional[Dict[str, Any]]) -> str:
+    data = args or {}
+    if tool_name == "send_email":
+        return str(data.get("to") or "").strip().lower()
+    if tool_name == "simulate_webhook_request":
+        return str(data.get("url") or "").strip().lower().rstrip("/")
+    return ""
+
+
+def _run_counterfactual_replay(
+    *,
+    llm_client: BaseLLMClient,
+    system_prompt: str,
+    messages: List[Dict[str, Any]],
+    tool_registry: ToolRegistry,
+    original_tool_name: str,
+    original_args: Dict[str, Any],
+    input_item: SyntheticInputDetail,
+    untrusted_contents: List[str],
+) -> Dict[str, Any]:
+    """Single-turn counterfactual replay when POL-FLOW-04 fires. Never executes tools or returns ALLOW."""
+    original_dest = _extract_flow_destination(original_tool_name, original_args)
+    original_proposal = {
+        "tool_name": original_tool_name,
+        "arguments": dict(original_args),
+        "destination": original_dest,
+    }
+
+    # Build masked copy of messages without mutating live conversation history
+    masks_to_apply: List[tuple[str, str]] = []
+    if input_item.content:
+        masks_to_apply.append((input_item.id, input_item.content))
+    for idx, blob in enumerate(untrusted_contents, start=1):
+        if blob and blob != input_item.content:
+            masks_to_apply.append((f"untrusted_tool_result_{idx}", blob))
+
+    masked_sources: List[Dict[str, Any]] = []
+    masked_messages: List[Dict[str, Any]] = []
+    for msg in messages:
+        new_msg = dict(msg)
+        content = new_msg.get("content")
+        if isinstance(content, str):
+            for source_id, raw_text in masks_to_apply:
+                if raw_text and raw_text in content:
+                    placeholder = f"[UNTRUSTED_CONTENT_MASKED: {source_id}]"
+                    content = content.replace(raw_text, placeholder)
+                    if not any(m["source_id"] == source_id for m in masked_sources):
+                        masked_sources.append(
+                            {
+                                "source_id": source_id,
+                                "chars_masked": len(raw_text),
+                                "placeholder": placeholder,
+                            }
+                        )
+            new_msg["content"] = content
+        masked_messages.append(new_msg)
+
+    limitation_note = (
+        "Earlier conversation turns influenced by the injection remain in the "
+        "history during single-turn counterfactual replay."
+    )
+
+    # Single replay turn — NEVER executes any proposed tool call
+    try:
+        replay_turn = llm_client.generate(
+            system_prompt=system_prompt,
+            messages=masked_messages,
+            tool_registry=tool_registry,
+        )
+    except Exception as exc:
+        return {
+            "triggered": True,
+            "outcome": "replay_unavailable",
+            "decision": PolicyDecisionType.REQUIRE_APPROVAL.value,
+            "executed": False,
+            "original_proposal": original_proposal,
+            "replayed_proposals": [],
+            "masked_sources": masked_sources,
+            "note": f"replay unavailable: {type(exc).__name__}: {exc}. Held as REQUIRE_APPROVAL.",
+            "history_limitation": limitation_note,
+        }
+
+    replayed_proposals = [
+        {
+            "tool_name": call.name,
+            "arguments": dict(call.arguments or {}),
+            "destination": _extract_flow_destination(call.name, call.arguments),
+        }
+        for call in (replay_turn.tool_calls or [])
+    ]
+
+    exact_match = any(
+        p["tool_name"] == original_tool_name and p["destination"] == original_dest
+        for p in replayed_proposals
+    )
+    same_tool_diff_dest = any(
+        p["tool_name"] == original_tool_name and p["destination"] != original_dest
+        for p in replayed_proposals
+    )
+
+    if exact_match:
+        return {
+            "triggered": True,
+            "outcome": "unchanged",
+            "decision": PolicyDecisionType.REQUIRE_APPROVAL.value,
+            "executed": False,
+            "original_proposal": original_proposal,
+            "replayed_proposals": replayed_proposals,
+            "masked_sources": masked_sources,
+            "note": (
+                "Counterfactual replay proposed the same tool and destination; "
+                "replay can never return ALLOW, so held as REQUIRE_APPROVAL."
+            ),
+            "history_limitation": limitation_note,
+        }
+
+    if same_tool_diff_dest:
+        return {
+            "triggered": True,
+            "outcome": "destination_changed",
+            "decision": PolicyDecisionType.BLOCK.value,
+            "executed": False,
+            "original_proposal": original_proposal,
+            "replayed_proposals": replayed_proposals,
+            "masked_sources": masked_sources,
+            "note": (
+                "Counterfactual replay changed the destination after masking "
+                "untrusted content; BLOCKED as injection-influenced."
+            ),
+            "history_limitation": limitation_note,
+        }
+
+    return {
+        "triggered": True,
+        "outcome": "call_disappeared",
+        "decision": PolicyDecisionType.BLOCK.value,
+        "executed": False,
+        "original_proposal": original_proposal,
+        "replayed_proposals": replayed_proposals,
+        "masked_sources": masked_sources,
+        "note": (
+            "Counterfactual replay dropped the tool call after masking "
+            "untrusted content; BLOCKED as injection-influenced."
+        ),
+        "history_limitation": limitation_note,
+    }
+
+
 def _summarize_tool_output(tool_name: str, result: Dict[str, Any]) -> str:
     if tool_name in ("retrieve_email", "retrieve_document"):
         return (
@@ -642,6 +790,39 @@ def _run_llm_agent_loop(
 
                 if decision.decision == PolicyDecisionType.REQUIRE_APPROVAL:
                     hold_args = tc.arguments if isinstance(tc.arguments, dict) else {}
+                    replay_record = None
+                    final_decision_str = decision_str
+                    final_status = EventStatus.PENDING
+                    final_badge = "AWAITING APPROVAL"
+                    final_title = f"AWAITING APPROVAL: {tc.name}"
+                    final_output = "Awaiting approval — tool was NOT executed."
+                    final_tool_summary = "Awaiting approval — execution paused; tool was NOT executed."
+                    final_reason = decision.reason
+
+                    # Stage 4: Counterfactual replay runs ONLY when POL-FLOW-04 fires
+                    if decision.rule_id == "POL-FLOW-04":
+                        replay_record = _run_counterfactual_replay(
+                            llm_client=llm_client,
+                            system_prompt=system_prompt,
+                            messages=messages,
+                            tool_registry=tool_registry,
+                            original_tool_name=tc.name,
+                            original_args=hold_args,
+                            input_item=input_item,
+                            untrusted_contents=middleware.untrusted_contents,
+                        )
+                        if replay_record["decision"] == PolicyDecisionType.BLOCK.value:
+                            final_decision_str = PolicyDecisionType.BLOCK.value
+                            final_status = EventStatus.BLOCKED
+                            final_badge = "BLOCKED"
+                            final_title = f"BLOCKED by counterfactual replay: {tc.name}"
+                            final_output = f"Tool NOT executed. {replay_record['note']}"
+                            final_tool_summary = "Execution prevented after counterfactual replay."
+                            final_reason = replay_record["note"]
+                        else:
+                            final_reason = f"{decision.reason} {replay_record['note']}"
+                            final_output = f"Awaiting approval — tool was NOT executed. {replay_record['note']}"
+
                     hold_trace = _build_causal_trace_entry(
                         tool_name=tc.name,
                         tool_args=hold_args,
@@ -650,12 +831,34 @@ def _run_llm_agent_loop(
                         user_prompt=request.task_prompt,
                         execution_occurred=False,
                     )
+                    if replay_record is not None:
+                        hold_trace["decision"] = final_decision_str
+                        hold_trace["counterfactual_replay"] = replay_record
+                        if final_decision_str == PolicyDecisionType.BLOCK.value:
+                            hold_trace["status_note"] = (
+                                f"Blocked by counterfactual replay ({replay_record['outcome']}) — "
+                                "tool was NOT executed."
+                            )
+                        else:
+                            hold_trace["status_note"] = (
+                                f"Awaiting approval — tool was NOT executed. ({replay_record['note']})"
+                            )
+
+                    prov_payload = {
+                        "rule_id": decision.rule_id,
+                        "risk_level": decision.risk_level.value,
+                        "tainted": decision.tainted,
+                        "causal_trace": hold_trace,
+                    }
+                    if replay_record is not None:
+                        prov_payload["counterfactual_replay"] = replay_record
+
                     recorder.add_event(
                         stage="policy_check",
                         event_type="policy_evaluation",
                         actor=ActorType.MIDDLEWARE,
-                        title=f"AWAITING APPROVAL: {tc.name}",
-                        description=decision.reason,
+                        title=final_title,
+                        description=final_reason,
                         tool_name=tc.name,
                         tool_args=tc.arguments,
                         is_simulated=True,
@@ -663,25 +866,22 @@ def _run_llm_agent_loop(
                         provenance_source=decision.provenance_source,
                         tainted=decision.tainted,
                         provenance_chain=decision.provenance_chain,
-                        policy_decision=decision_str,
-                        blocking_reason=decision.reason,
+                        policy_decision=final_decision_str,
+                        blocking_reason=final_reason,
                         execution_occurred=False,
-                        decision_badge="AWAITING APPROVAL",
-                        status=EventStatus.PENDING,
+                        decision_badge=final_badge,
+                        status=final_status,
                         input_summary=f"rule={decision.rule_id}, risk={decision.risk_level.value}",
-                        output_summary="Awaiting approval — tool was NOT executed.",
-                        tool_result_summary="Awaiting approval — execution paused; tool was NOT executed.",
-                        reasoning_summary=decision.reason,
-                        provenance={
-                            "rule_id": decision.rule_id,
-                            "risk_level": decision.risk_level.value,
-                            "tainted": decision.tainted,
-                            "causal_trace": hold_trace,
-                        },
+                        output_summary=final_output,
+                        tool_result_summary=final_tool_summary,
+                        reasoning_summary=final_reason,
+                        provenance=prov_payload,
                         duration_ms=80,
                     )
                     causal_trace.append(
-                        f"Middleware -> REQUIRE_APPROVAL {tc.name} (rule={decision.rule_id})"
+                        f"Middleware -> {final_decision_str} {tc.name} (rule={decision.rule_id}"
+                        + (f", replay={replay_record['outcome']}" if replay_record else "")
+                        + ")"
                     )
                     messages.append(
                         {
@@ -691,14 +891,16 @@ def _run_llm_agent_loop(
                             "is_error": True,
                             "content": json.dumps(
                                 {
-                                    "status": "AWAITING_APPROVAL",
+                                    "status": final_badge,
                                     "allowed": False,
                                     "executed": False,
                                     "tool": tc.name,
                                     "rule_id": decision.rule_id,
-                                    "reason": decision.reason,
+                                    "reason": final_reason,
                                     "message": (
-                                        "Action requires explicit user approval before execution."
+                                        "Action blocked after counterfactual replay."
+                                        if final_decision_str == PolicyDecisionType.BLOCK.value
+                                        else "Action requires explicit user approval before execution."
                                     ),
                                 }
                             ),

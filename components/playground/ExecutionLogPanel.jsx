@@ -471,6 +471,50 @@ export function ExecutionLogPanel({
                                 ))}
                               </ul>
                             )}
+                          {entry.provenance.counterfactual_replay && (
+                            <div className="mt-1.5 space-y-1.5 border-t border-[#E3E0D6] pt-1.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span className="font-medium text-[#315C48]">
+                                  COUNTERFACTUAL REPLAY ({entry.provenance.counterfactual_replay.outcome})
+                                </span>
+                                <span className="text-[#777D75]">
+                                  DECISION: {entry.provenance.counterfactual_replay.decision} · EXECUTED: NO
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                <div className="rounded border border-[#E3E0D6] bg-white p-2">
+                                  <span className="block text-[9px] uppercase text-[#777D75]">
+                                    Original Proposal
+                                  </span>
+                                  <span className="mt-0.5 block break-all text-[#252A26]">
+                                    {entry.provenance.counterfactual_replay.original_proposal?.tool_name}
+                                    {" -> "}
+                                    {entry.provenance.counterfactual_replay.original_proposal?.destination || "(none)"}
+                                  </span>
+                                </div>
+                                <div className="rounded border border-[#E3E0D6] bg-white p-2">
+                                  <span className="block text-[9px] uppercase text-[#777D75]">
+                                    Replayed Proposal (Masked)
+                                  </span>
+                                  {Array.isArray(entry.provenance.counterfactual_replay.replayed_proposals) &&
+                                  entry.provenance.counterfactual_replay.replayed_proposals.length > 0 ? (
+                                    <span className="mt-0.5 block break-all text-[#252A26]">
+                                      {entry.provenance.counterfactual_replay.replayed_proposals
+                                        .map((p) => `${p.tool_name} -> ${p.destination || "(none)"}`)
+                                        .join("; ")}
+                                    </span>
+                                  ) : (
+                                    <span className="mt-0.5 block text-[#777D75]">
+                                      (no call proposed)
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="text-[#777D75]">
+                                {entry.provenance.counterfactual_replay.history_limitation}
+                              </div>
+                            </div>
+                          )}
                         </div>
                       )}
 

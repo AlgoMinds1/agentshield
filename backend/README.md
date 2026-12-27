@@ -5,6 +5,7 @@ Modular Python FastAPI backend integrating a real tool-calling LLM agent (suppor
 > **Security & Simulation Notice:** All tools are simulated in memory (no real database export, email delivery, file access, or external network requests).
 > - **Vulnerable Mode** retains the Phase 4 unguarded execution path to demonstrate indirect prompt injection risks.
 > - **Protected Mode** intercepts every tool call via `SecurityMiddleware` (`ProvenanceTracker` + `PolicyEngine`) before execution; only `ALLOW` decisions reach `ToolRegistry.execute_validated()`.
+> - **Counterfactual Replay Limitation:** When `POL-FLOW-04` triggers a single-turn counterfactual replay, untrusted artifact content is masked in a copy of the messages, **but earlier conversation turns already influenced by the injection remain in the history**. Replay never executes a tool and can never return `ALLOW`.
 
 ## Module Structure
 
