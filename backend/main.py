@@ -28,12 +28,16 @@ def create_app() -> FastAPI:
     )
 
     cors_env = os.getenv(
-        "AGENTSHIELD_CORS_ORIGINS",
+        "ALLOWED_ORIGINS",
         "http://localhost:3000,http://127.0.0.1:3000",
     )
     allowed_origins = [
-        origin.strip() for origin in cors_env.split(",") if origin.strip()
+        origin.strip()
+        for origin in cors_env.split(",")
+        if origin.strip() and origin.strip() != "*"
     ]
+    if not allowed_origins:
+        allowed_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     app.add_middleware(
         CORSMiddleware,

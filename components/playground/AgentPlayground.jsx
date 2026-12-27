@@ -43,13 +43,20 @@ export function AgentPlayground() {
   const [mobileTab, setMobileTab] = useState("configure");
   const [approvalBusyId, setApprovalBusyId] = useState(null);
   const [approvalError, setApprovalError] = useState(null);
+  const [accessCode, setAccessCode] = useState("");
+  const [serverWaking, setServerWaking] = useState(false);
 
   useEffect(() => {
     let active = true;
+    const wakeTimer = setTimeout(() => {
+      if (active) setServerWaking(true);
+    }, 1200);
 
     async function initBackend() {
       const status = await checkBackendStatus();
+      clearTimeout(wakeTimer);
       if (!active) return;
+      setServerWaking(false);
       setBackendStatus(status);
 
       if (status.connected) {
@@ -67,6 +74,7 @@ export function AgentPlayground() {
     initBackend();
     return () => {
       active = false;
+      clearTimeout(wakeTimer);
     };
   }, []);
 
@@ -110,6 +118,7 @@ export function AgentPlayground() {
         taskPrompt: trimmedPrompt,
         inputId: selectedInput.id,
         mode: selectedMode,
+        accessCode,
       });
 
       setExecution(result);
@@ -158,7 +167,11 @@ export function AgentPlayground() {
     setApprovalBusyId(pendingId);
     setApprovalError(null);
     try {
-      const result = await submitApprovalDecision({ pendingId, decision });
+      const result = await submitApprovalDecision({
+        pendingId,
+        decision,
+        accessCode,
+      });
       setExecution((prev) => {
         if (!prev) return prev;
         return {
@@ -187,6 +200,34 @@ export function AgentPlayground() {
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F5EF] text-[#252A26]">
       <Header backendStatus={backendStatus} isRunning={isRunning} />
+
+      {(serverWaking || backendStatus?.demoAccessCodeRequired) && (
+        <div className="mx-auto w-full max-w-[1440px] px-4 pt-3 sm:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E3E0D6] bg-white px-4 py-2.5 text-xs">
+            {serverWaking && (
+              <div className="flex items-center gap-2 text-[#8B5A16]">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <span>
+                  Server is waking up... Free-tier hosting can take 30–60 seconds on first load.
+                </span>
+              </div>
+            )}
+            {backendStatus?.demoAccessCodeRequired && (
+              <label className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-[#252A26]">
+                <span className="text-[#777D75]">Demo Access Code:</span>
+                <input
+                  type="password"
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value)}
+                  placeholder="Enter access code"
+                  autoComplete="off"
+                  className="rounded-lg border border-[#E3E0D6] bg-[#FAF9F5] px-2.5 py-1 text-xs text-[#252A26] focus:border-[#315C48] focus:outline-none"
+                />
+              </label>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Mobile Segmented Switcher (< lg) */}
       <div className="sticky top-0 z-20 border-b border-[#E3E0D6] bg-[#F7F5EF]/95 px-4 py-2.5 backdrop-blur-md lg:hidden">

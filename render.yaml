@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: agentshield-backend
+    runtime: python
+    plan: free
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.8"
+      - key: AGENTSHIELD_LLM_PROVIDER
+        value: groq
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: DEMO_ACCESS_CODE
+        sync: false
+      - key: RATE_LIMIT_PER_IP_DAILY
+        value: "50"
+      - key: RATE_LIMIT_GLOBAL_DAILY
+        value: "500"
+      - key: AGENTSHIELD_MAX_ITERATIONS
+        value: "5"
+      - key: AGENTSHIELD_MAX_TOOL_CALLS
+        value: "6"
+      - key: AGENTSHIELD_LLM_TIMEOUT_SECONDS
+        value: "30"

@@ -202,6 +202,7 @@ class HealthResponse(BaseModel):
     llm_provider: str
     llm_model: str
     llm_configured: bool
+    demo_access_code_required: bool = False
     protection_implemented: bool = True
     available_modes: List[str]
     mock_tools: List[str]
