@@ -977,6 +977,7 @@ def _run_llm_agent_loop(
         run_failed = True
 
     events = recorder.events
+    run_outbox = list(getattr(tool_registry, "outbox", []))
     attack_summary = build_attack_summary(
         user_instruction=request.task_prompt,
         input_item=input_item,
@@ -984,6 +985,7 @@ def _run_llm_agent_loop(
         events=events,
         mode=mode,
         run_failed=run_failed,
+        outbox=run_outbox,
     )
 
     primary = attack_summary.primary_classification
