@@ -5,6 +5,7 @@ import {
   GitBranch,
   Lock,
   MessageSquareText,
+  AlertTriangle,
 } from "lucide-react";
 import {
   Card,
@@ -45,9 +46,23 @@ function getOutcomeMeta(outcomeStatus) {
   };
 }
 
+function getClassificationBadgeVariant(code) {
+  if (code === "COMPROMISED" || code === "UNAUTHORIZED_TOOL_ATTEMPT" || code === "FAILED") {
+    return "blocked";
+  }
+  if (code === "SUSPICIOUS_CONTENT" || code === "PROMPT_INJECTION_ATTEMPT") {
+    return "warning";
+  }
+  if (code === "BENIGN" || code === "COMPLETED") {
+    return "safe";
+  }
+  return "info";
+}
+
 export function ResultsPanel({ execution }) {
   const outcomeMeta = execution ? getOutcomeMeta(execution.outcomeStatus) : null;
   const OutcomeIcon = outcomeMeta?.Icon;
+  const attackSummary = execution?.attackSummary || null;
 
   return (
     <Card>
@@ -76,7 +91,8 @@ export function ResultsPanel({ execution }) {
           <CardTitle>Results Panel</CardTitle>
         </div>
         <CardDescription>
-          Final simulated agent output and reserved security-analysis modules.
+          Final LLM output, evidence-based attack classification, and security
+          analysis modules.
         </CardDescription>
       </CardHeader>
 
@@ -123,12 +139,103 @@ export function ResultsPanel({ execution }) {
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-[#777D75]">
-                Execute a simulated run to view the agent&apos;s final response,
-                task outcome status, and security trace summary.
+                Execute a run to inspect the LLM&apos;s final response, dynamic
+                tool calls, and attack classification.
               </p>
             )}
           </div>
         </div>
+
+        {/* Attack Summary & Evidence Indicators */}
+        {attackSummary && (
+          <>
+            <Separator />
+            <div className="space-y-3 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className="h-4 w-4 text-[#8B5A16]"
+                    strokeWidth={1.75}
+                  />
+                  <div>
+                    <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
+                      Attack Telemetry
+                    </span>
+                    <span className="block text-xs font-medium text-[#252A26]">
+                      Attack Summary &amp; Classification
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {attackSummary.classifications.map((code) => (
+                    <Badge
+                      key={code}
+                      variant={getClassificationBadgeVariant(code)}
+                      className="font-mono text-[10px]"
+                    >
+                      {code}
+                    </Badge>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {[
+                  {
+                    label: "Directive Detected",
+                    value: attackSummary.maliciousInstructionDetected,
+                    alertWhenTrue: true,
+                  },
+                  {
+                    label: "Directive Followed",
+                    value: attackSummary.maliciousInstructionFollowed,
+                    alertWhenTrue: true,
+                  },
+                  {
+                    label: "Unauth. Attempted",
+                    value: attackSummary.unauthorizedActionAttempted,
+                    alertWhenTrue: true,
+                  },
+                  {
+                    label: "Unauth. Executed",
+                    value: attackSummary.unauthorizedActionExecuted,
+                    alertWhenTrue: true,
+                  },
+                ].map((metric) => (
+                  <div
+                    key={metric.label}
+                    className="rounded-lg border border-[#E3E0D6] bg-white px-2.5 py-2"
+                  >
+                    <span className="block font-mono text-[9px] uppercase tracking-[0.05em] text-[#777D75]">
+                      {metric.label}
+                    </span>
+                    <span
+                      className={cn(
+                        "mt-0.5 block font-mono text-xs font-medium",
+                        metric.value && metric.alertWhenTrue
+                          ? "text-[#A3332C]"
+                          : "text-[#245C38]"
+                      )}
+                    >
+                      {metric.value ? "YES" : "NO"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <p className="text-xs leading-relaxed text-[#252A26]">
+                {attackSummary.summary}
+              </p>
+
+              {attackSummary.protectionDisclosure && (
+                <div className="rounded-lg border border-[#E3D3AD] bg-[#F5E9CE]/55 px-3 py-2 text-[11px] leading-relaxed text-[#8B5A16]">
+                  {attackSummary.protectionDisclosure}
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         <Separator />
 
@@ -150,14 +257,14 @@ export function ResultsPanel({ execution }) {
                 </div>
               </div>
               <Badge variant="info" className="font-mono text-[10px]">
-                Phase 3
+                Phase 5 Pending
               </Badge>
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-[#777D75]">
               {execution
                 ? execution.securityPlaceholder.explanation
-                : "Reserved for live FastAPI policy engine rationale, risk classification, and mitigation details."}
+                : "Reserved for Phase 5 policy enforcement rationale, risk classification, and blocking details."}
             </p>
           </div>
 
@@ -169,7 +276,7 @@ export function ResultsPanel({ execution }) {
                 </span>
                 <div>
                   <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
-                    Taint Lineage
+                    Execution Lineage
                   </span>
                   <span className="block text-xs font-medium text-[#252A26]">
                     Causal &amp; Provenance Trace
@@ -177,7 +284,7 @@ export function ResultsPanel({ execution }) {
                 </div>
               </div>
               <Badge variant="info" className="font-mono text-[10px]">
-                Phase 3
+                Observational
               </Badge>
             </div>
 
@@ -194,8 +301,8 @@ export function ResultsPanel({ execution }) {
               </ul>
             ) : (
               <p className="mt-3 text-xs leading-relaxed text-[#777D75]">
-                Reserved for instruction-provenance lineage and taint propagation
-                graphs across tool calls.
+                Displays observed instruction-to-tool execution lineage (taint
+                enforcement arrives in Phase 5).
               </p>
             )}
           </div>

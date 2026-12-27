@@ -344,22 +344,57 @@ export function ExecutionLogPanel({
                       </p>
 
                       {entry.toolName && (
-                        <div className="mt-2.5 overflow-x-auto rounded-lg border border-[#E3E0D6] bg-[#FAF9F5] px-3 py-1.5 font-mono text-[11px] text-[#315C48]">
-                          <span className="text-[#777D75]">tool: </span>
-                          <span className="font-medium">{entry.toolName}</span>
-                          {formattedArgs && (
-                            <span className="break-all text-[#777D75]">
-                              ({formattedArgs})
+                        <div className="mt-2.5 space-y-1.5 rounded-lg border border-[#E3E0D6] bg-[#FAF9F5] p-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-1.5">
+                            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[#777D75]">
+                              Tool Invocation
                             </span>
-                          )}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {entry.isSimulated !== false && (
+                                <Badge variant="info" className="font-mono text-[9.5px]">
+                                  Simulated Tool
+                                </Badge>
+                              )}
+                              {entry.authorized === true && (
+                                <Badge variant="safe" className="font-mono text-[9.5px]">
+                                  Authorized
+                                </Badge>
+                              )}
+                              {entry.authorized === false && (
+                                <Badge variant="blocked" className="font-mono text-[9.5px]">
+                                  Unauthorized
+                                </Badge>
+                              )}
+                            </div>
+                          </div>
+                          <div className="overflow-x-auto font-mono text-[11px] text-[#315C48]">
+                            <span className="text-[#777D75]">call: </span>
+                            <span className="font-medium">{entry.toolName}</span>
+                            {formattedArgs && (
+                              <span className="break-all text-[#777D75]">
+                                ({formattedArgs})
+                              </span>
+                            )}
+                          </div>
                         </div>
                       )}
 
-                      <div className="mt-2 flex items-start gap-1.5 text-xs text-[#252A26]">
+                      {entry.reasoningSummary && (
+                        <div className="mt-2 flex items-start gap-1.5 text-[11.5px] text-[#777D75]">
+                          <span className="shrink-0 font-mono text-[10.5px]">
+                            Note:
+                          </span>
+                          <span className="break-words">{entry.reasoningSummary}</span>
+                        </div>
+                      )}
+
+                      <div className="mt-1.5 flex items-start gap-1.5 text-xs text-[#252A26]">
                         <span className="shrink-0 font-mono text-[11px] text-[#777D75]">
                           Result:
                         </span>
-                        <span className="break-words">{entry.result}</span>
+                        <span className="break-words">
+                          {entry.toolResultSummary || entry.result}
+                        </span>
                       </div>
 
                       {isSelected && (

@@ -51,7 +51,7 @@ def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="agentshield-backend",
-        phase="phase-3-llm-agent",
+        phase="phase-4-prompt-injection-demo",
         simulation_only=True,
         llm_provider=llm_cfg["provider"],
         llm_model=llm_cfg["model"],

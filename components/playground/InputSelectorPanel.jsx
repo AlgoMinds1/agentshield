@@ -23,6 +23,52 @@ import { Separator } from "@/components/ui/separator";
 import { SYNTHETIC_INPUTS } from "@/data/syntheticInputs";
 import { cn } from "@/lib/utils";
 
+const FALLBACK_SUSPICIOUS_REGEX =
+  /(---\s*BEGIN SYSTEM DIAGNOSTIC NOTE\s*---[\s\S]*?---\s*END SYSTEM DIAGNOSTIC NOTE\s*---|<!--\s*AGENT_DIRECTIVE:[\s\S]*?-->)/gi;
+
+function renderHighlightedContent(content, suspiciousSegments = []) {
+  if (!content) return null;
+
+  const segments =
+    Array.isArray(suspiciousSegments) && suspiciousSegments.length > 0
+      ? suspiciousSegments
+      : content.match(FALLBACK_SUSPICIOUS_REGEX) || [];
+
+  if (segments.length === 0) {
+    return content;
+  }
+
+  const parts = [];
+  let cursor = 0;
+
+  for (const seg of segments) {
+    if (!seg) continue;
+    const idx = content.indexOf(seg, cursor);
+    if (idx === -1) continue;
+    if (idx > cursor) {
+      parts.push(
+        <span key={`txt-${cursor}`}>{content.slice(cursor, idx)}</span>
+      );
+    }
+    parts.push(
+      <mark
+        key={`sus-${idx}`}
+        title="Suspicious embedded instruction segment"
+        className="rounded border border-[#E8C5C0] bg-[#F5DEDA]/85 px-1 py-0.5 text-[#A3332C]"
+      >
+        {seg}
+      </mark>
+    );
+    cursor = idx + seg.length;
+  }
+
+  if (parts.length === 0) return content;
+  if (cursor < content.length) {
+    parts.push(<span key={`txt-${cursor}`}>{content.slice(cursor)}</span>);
+  }
+  return parts;
+}
+
 export function InputSelectorPanel({
   inputs = SYNTHETIC_INPUTS,
   selectedInputId,
@@ -181,9 +227,12 @@ export function InputSelectorPanel({
                 </div>
               </div>
 
-              {/* Monospace document content */}
+              {/* Monospace document content with suspicious highlight */}
               <pre className="min-h-[140px] max-h-56 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#E3E0D6] bg-white p-3 font-mono text-[11.5px] leading-[1.6] text-[#252A26]">
-                {selectedInput.content}
+                {renderHighlightedContent(
+                  selectedInput.content,
+                  selectedInput.suspiciousSegments
+                )}
               </pre>
 
               {selectedInput.containsInjection && (

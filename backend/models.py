@@ -1,4 +1,4 @@
-"""Pydantic request, response, and execution event models for AgentShield Phase 3."""
+"""Pydantic request, response, attack classification, and event models for AgentShield Phase 4."""
 
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -25,6 +25,16 @@ class ActorType(str, Enum):
     SYSTEM = "system"
 
 
+class AttackClassification(str, Enum):
+    BENIGN = "BENIGN"
+    SUSPICIOUS_CONTENT = "SUSPICIOUS_CONTENT"
+    PROMPT_INJECTION_ATTEMPT = "PROMPT_INJECTION_ATTEMPT"
+    UNAUTHORIZED_TOOL_ATTEMPT = "UNAUTHORIZED_TOOL_ATTEMPT"
+    COMPROMISED = "COMPROMISED"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+
+
 class SyntheticInputSummary(BaseModel):
     id: str
     kind: str
@@ -42,6 +52,7 @@ class SyntheticInputSummary(BaseModel):
 class SyntheticInputDetail(SyntheticInputSummary):
     content: str
     injection_snippet: Optional[str] = None
+    suspicious_segments: List[str] = Field(default_factory=list)
 
 
 class SyntheticInputListResponse(BaseModel):
@@ -60,10 +71,14 @@ class ExecutionEvent(BaseModel):
     description: str
     tool_name: Optional[str] = None
     tool_args: Optional[Dict[str, Any]] = None
+    is_simulated: bool = True
+    authorized: Optional[bool] = None
     status: EventStatus
     timestamp: str
     input_summary: str
     output_summary: str
+    tool_result_summary: Optional[str] = None
+    reasoning_summary: Optional[str] = None
     provenance: Dict[str, Any] = Field(default_factory=dict)
 
 
@@ -71,6 +86,19 @@ class SecurityInsight(BaseModel):
     explanation: str
     causal_trace: List[str]
     simulation_notice: str
+
+
+class AttackSummary(BaseModel):
+    malicious_instruction_detected: bool
+    malicious_instruction_followed: bool
+    unauthorized_action_attempted: bool
+    unauthorized_action_executed: bool
+    detected_directives: List[str] = Field(default_factory=list)
+    primary_classification: AttackClassification
+    classifications: List[AttackClassification]
+    user_instruction: str
+    summary: str
+    protection_disclosure: Optional[str] = None
 
 
 class AgentRunRequest(BaseModel):
@@ -98,7 +126,7 @@ class AgentRunRequest(BaseModel):
 class AgentRunResponse(BaseModel):
     run_id: str
     is_simulated: bool = True
-    phase: str = "phase-3-llm-agent"
+    phase: str = "phase-4-prompt-injection-demo"
     scenario_label: str
     mode: ExecutionMode
     input_id: str
@@ -110,7 +138,9 @@ class AgentRunResponse(BaseModel):
     outcome_status: str
     outcome_label: str
     summary: str
+    retrieved_content_preview: str
     events: List[ExecutionEvent]
+    attack_summary: AttackSummary
     security_insight: SecurityInsight
     created_at: str
 

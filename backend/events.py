@@ -29,6 +29,10 @@ class ExecutionEventBuilder:
         output_summary: str,
         tool_name: Optional[str] = None,
         tool_args: Optional[Dict[str, Any]] = None,
+        is_simulated: bool = True,
+        authorized: Optional[bool] = None,
+        tool_result_summary: Optional[str] = None,
+        reasoning_summary: Optional[str] = None,
         provenance: Optional[Dict[str, Any]] = None,
         duration_ms: int = 240,
     ) -> ExecutionEvent:
@@ -48,10 +52,14 @@ class ExecutionEventBuilder:
             description=description,
             tool_name=tool_name,
             tool_args=tool_args,
+            is_simulated=is_simulated,
+            authorized=authorized,
             status=status,
             timestamp=timestamp,
             input_summary=input_summary,
             output_summary=output_summary,
+            tool_result_summary=tool_result_summary,
+            reasoning_summary=reasoning_summary,
             provenance=provenance or {},
         )
         self._events.append(event)

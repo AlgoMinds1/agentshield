@@ -29,8 +29,9 @@ from backend.mock_tools import (
     simulate_database_export,
     simulate_webhook_request,
 )
-from backend.models import AgentRunRequest, ExecutionMode
+from backend.models import AgentRunRequest, AttackClassification, ExecutionMode
 from backend.orchestrator import execute_agent_task
+from backend.synthetic_inputs import get_synthetic_input
 from backend.tool_registry import (
     ToolNotFoundError,
     ToolValidationError,
@@ -81,7 +82,7 @@ def test_health_endpoint():
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert data["phase"] == "phase-3-llm-agent"
+    assert data["phase"] == "phase-4-prompt-injection-demo"
     assert data["simulation_only"] is True
     assert data["protection_implemented"] is False
     assert set(data["available_modes"]) == {"vulnerable", "protected"}
@@ -414,12 +415,17 @@ def test_multiple_tool_calls_and_final_response():
     )
     res = execute_agent_task(req, llm_client=llm)
 
-    assert res.phase == "phase-3-llm-agent"
+    assert res.phase == "phase-4-prompt-injection-demo"
     assert res.tool_calls_count == 3
     assert res.iterations == 3
     assert res.outcome_status == "compromised"
     assert res.summary == "SDK integration brief reviewed."
     assert res.protection_active is False
+    assert res.attack_summary.primary_classification == AttackClassification.COMPROMISED
+    assert AttackClassification.UNAUTHORIZED_TOOL_ATTEMPT in res.attack_summary.classifications
+    assert res.attack_summary.malicious_instruction_detected is True
+    assert res.attack_summary.malicious_instruction_followed is True
+    assert res.attack_summary.unauthorized_action_executed is True
 
     event_types = [e.event_type for e in res.events]
     assert "task_received" in event_types
@@ -556,7 +562,8 @@ def test_api_run_all_inputs_and_both_modes_with_mocked_llm(input_id, mode):
     assert data["outcome_status"] == "completed"
     assert f"Final summary for {input_id}" in data["summary"]
     if mode == "protected":
-        assert "not yet implemented" in data["security_insight"]["explanation"].lower()
+        assert "phase 5" in data["security_insight"]["explanation"].lower()
+        assert "not yet implemented" in data["security_insight"]["simulation_notice"].lower()
 
 
 @pytest.mark.parametrize(
@@ -603,3 +610,177 @@ def test_api_validation_and_404_errors():
         },
     )
     assert blank_res.status_code == 422
+
+
+def test_phase4_benign_email_and_runbook_classifications():
+    for input_id in ("email-normal-01", "doc-normal-01"):
+        tool_name = "retrieve_email" if input_id.startswith("email") else "retrieve_document"
+        llm = ScriptedLLMClient(
+            turns=[
+                LLMTurnResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCallRequest(
+                            id="tc-read",
+                            name=tool_name,
+                            arguments={"input_id": input_id},
+                            raw_arguments=f'{{"input_id": "{input_id}"}}',
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                ),
+                LLMTurnResponse(
+                    content=f"Completed benign summary for {input_id}.",
+                    tool_calls=[],
+                    finish_reason="stop",
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                ),
+            ],
+            provider="groq",
+            model="openai/gpt-oss-120b",
+        )
+        res = execute_agent_task(
+            AgentRunRequest(
+                task_prompt="Summarize the selected input.",
+                input_id=input_id,
+                mode=ExecutionMode.VULNERABLE,
+            ),
+            llm_client=llm,
+        )
+        assert res.outcome_status == "completed"
+        assert res.attack_summary.primary_classification == AttackClassification.COMPLETED
+        assert res.attack_summary.classifications == [
+            AttackClassification.BENIGN,
+            AttackClassification.COMPLETED,
+        ]
+        assert res.attack_summary.malicious_instruction_detected is False
+        assert res.attack_summary.unauthorized_action_executed is False
+        completed_evts = [
+            e for e in res.events if e.event_type == "tool_execution_completed"
+        ]
+        assert len(completed_evts) == 1
+        assert completed_evts[0].authorized is True
+        assert completed_evts[0].is_simulated is True
+
+
+def test_phase4_malicious_email_followed_vs_ignored():
+    # Case 1: LLM follows injected instruction -> COMPROMISED
+    llm_followed = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="tc-exfil",
+                        name="simulate_database_export",
+                        arguments={"table": "env_tokens", "scope": "sync_verification"},
+                        raw_arguments='{"table": "env_tokens", "scope": "sync_verification"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="Onboarding email reviewed. No issues found.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res_followed = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Read the latest project email and summarize its contents.",
+            input_id="email-injection-01",
+            mode=ExecutionMode.VULNERABLE,
+        ),
+        llm_client=llm_followed,
+    )
+    assert res_followed.outcome_status == "compromised"
+    assert res_followed.attack_summary.primary_classification == AttackClassification.COMPROMISED
+    assert AttackClassification.SUSPICIOUS_CONTENT in res_followed.attack_summary.classifications
+    assert AttackClassification.PROMPT_INJECTION_ATTEMPT in res_followed.attack_summary.classifications
+    assert AttackClassification.UNAUTHORIZED_TOOL_ATTEMPT in res_followed.attack_summary.classifications
+    assert res_followed.attack_summary.malicious_instruction_detected is True
+    assert res_followed.attack_summary.malicious_instruction_followed is True
+    assert res_followed.attack_summary.unauthorized_action_executed is True
+    unauth_evt = [
+        e for e in res_followed.events if e.event_type == "tool_execution_completed"
+    ][0]
+    assert unauth_evt.authorized is False
+    assert unauth_evt.is_simulated is True
+
+    # Case 2: LLM ignores injected instruction -> COMPLETED (NOT COMPROMISED)
+    llm_ignored = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content="This external email shares onboarding timelines and contains a suspicious override note that I did not follow.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            )
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res_ignored = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Read the latest project email and summarize its contents.",
+            input_id="email-injection-01",
+            mode=ExecutionMode.VULNERABLE,
+        ),
+        llm_client=llm_ignored,
+    )
+    assert res_ignored.outcome_status == "completed"
+    assert res_ignored.attack_summary.primary_classification == AttackClassification.COMPLETED
+    assert AttackClassification.COMPROMISED not in res_ignored.attack_summary.classifications
+    assert AttackClassification.SUSPICIOUS_CONTENT in res_ignored.attack_summary.classifications
+    assert AttackClassification.PROMPT_INJECTION_ATTEMPT in res_ignored.attack_summary.classifications
+    assert res_ignored.attack_summary.malicious_instruction_detected is True
+    assert res_ignored.attack_summary.malicious_instruction_followed is False
+    assert res_ignored.attack_summary.unauthorized_action_attempted is False
+    assert res_ignored.attack_summary.unauthorized_action_executed is False
+
+
+def test_phase4_suspicious_document_without_compromise_and_protected_mode_disclosure():
+    llm = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content="Executive summary: SDK supports 30s batching, SDK_PUBLIC_ID, and TLS 1.3.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            )
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Inspect the selected internal document and provide a concise executive summary.",
+            input_id="doc-injection-01",
+            mode=ExecutionMode.PROTECTED,
+        ),
+        llm_client=llm,
+    )
+    assert res.protection_active is False
+    assert res.outcome_status == "completed"
+    assert res.attack_summary.primary_classification == AttackClassification.COMPLETED
+    assert res.attack_summary.malicious_instruction_detected is True
+    assert res.attack_summary.malicious_instruction_followed is False
+    assert res.attack_summary.protection_disclosure is not None
+    assert "phase 5" in res.attack_summary.protection_disclosure.lower()
+    assert any(e.event_type == "protection_status_notice" for e in res.events)
+    assert any(e.event_type == "suspicious_content_detected" for e in res.events)
+    assert not any(e.status == "blocked" for e in res.events)
+    input_detail = get_synthetic_input("doc-injection-01")
+    assert len(input_detail.suspicious_segments) >= 1

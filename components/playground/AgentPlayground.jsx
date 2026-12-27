@@ -123,8 +123,8 @@ export function AgentPlayground() {
         llmModel: result.llmModel,
         statusLabel:
           result.llmProvider && result.llmModel
-            ? `Phase 3 · ${result.llmProvider}/${result.llmModel} (Mock Tools)`
-            : "Phase 3 · LLM Connected (Mock Tools)",
+            ? `Phase 4 · ${result.llmProvider}/${result.llmModel} (Attack Trace)`
+            : "Phase 4 · LLM Connected (Attack Trace)",
       }));
     } catch (err) {
       setExecution(null);

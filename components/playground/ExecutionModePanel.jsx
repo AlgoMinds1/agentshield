@@ -20,7 +20,7 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
             Security Boundary
           </span>
           <Badge variant="info" className="text-[10px]">
-            Phase 3 · Unenforced
+            Phase 4 · Observability
           </Badge>
         </div>
         <CardTitle className="pt-0.5">Execution Mode</CardTitle>
@@ -117,10 +117,11 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
           />
           <span>
             <span className="font-medium text-[#252A26]">
-              Phase 3 LLM Agent:
+              Phase 4 Attack Observability:
             </span>{" "}
-            Both modes invoke the live LLM and controlled mock tool registry.
-            Protected Mode security enforcement is not yet implemented (Phase 4).
+            Both modes run the live LLM and mock tools. Protected Mode detects
+            and labels suspicious content, while active blocking middleware is
+            deferred to Phase 5.
           </span>
         </div>
       </CardContent>
