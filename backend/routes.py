@@ -3,6 +3,12 @@
 from fastapi import APIRouter, HTTPException, status
 
 try:
+    from .approval_store import (
+        APPROVAL_STORE,
+        ApprovalConflictError,
+        ApprovalExpiredError,
+        ApprovalNotFoundError,
+    )
     from .llm_client import (
         LLMConfigurationError,
         LLMProviderError,
@@ -14,6 +20,8 @@ try:
     from .models import (
         AgentRunRequest,
         AgentRunResponse,
+        ApprovalDecisionRequest,
+        ApprovalDecisionResponse,
         ExecutionMode,
         HealthResponse,
         SyntheticInputDetail,
@@ -22,6 +30,12 @@ try:
     from .orchestrator import execute_agent_task
     from .synthetic_inputs import get_synthetic_input, list_synthetic_inputs
 except ImportError:
+    from approval_store import (
+        APPROVAL_STORE,
+        ApprovalConflictError,
+        ApprovalExpiredError,
+        ApprovalNotFoundError,
+    )
     from llm_client import (
         LLMConfigurationError,
         LLMProviderError,
@@ -33,6 +47,8 @@ except ImportError:
     from models import (
         AgentRunRequest,
         AgentRunResponse,
+        ApprovalDecisionRequest,
+        ApprovalDecisionResponse,
         ExecutionMode,
         HealthResponse,
         SyntheticInputDetail,
@@ -125,5 +141,34 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
     except LLMProviderError as exc:
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post(
+    "/api/approvals/decide",
+    response_model=ApprovalDecisionResponse,
+    tags=["approvals"],
+)
+def decide_pending_approval(
+    request: ApprovalDecisionRequest,
+) -> ApprovalDecisionResponse:
+    """Approve (execute once) or reject a server-held REQUIRE_APPROVAL call."""
+    try:
+        result = APPROVAL_STORE.decide(request.pending_id, request.decision)
+        return ApprovalDecisionResponse(**result)
+    except ApprovalNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except ApprovalExpiredError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail=str(exc),
+        ) from exc
+    except ApprovalConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
         ) from exc

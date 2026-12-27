@@ -18,6 +18,7 @@ from typing import Any, Dict, List, Optional
 from uuid import uuid4
 
 try:
+    from .approval_store import APPROVAL_STORE, ApprovalStore
     from .attack_analyzer import (
         build_attack_summary,
         inspect_suspicious_content,
@@ -48,6 +49,7 @@ try:
         build_default_tool_registry,
     )
 except ImportError:
+    from approval_store import APPROVAL_STORE, ApprovalStore
     from attack_analyzer import (
         build_attack_summary,
         inspect_suspicious_content,
@@ -448,10 +450,13 @@ def _run_llm_agent_loop(
     mode: ExecutionMode,
     llm_client: BaseLLMClient,
     tool_registry: ToolRegistry,
+    approval_store: Optional[ApprovalStore] = None,
     max_iterations: Optional[int] = None,
     max_tool_calls: Optional[int] = None,
 ) -> AgentRunResponse:
     run_id = f"run-{uuid4().hex[:8]}"
+    resolved_approval_store = approval_store or APPROVAL_STORE
+    pending_approvals_out: List[Dict[str, Any]] = []
     recorder = ExecutionEventBuilder(run_id=run_id)
     is_protected = mode == ExecutionMode.PROTECTED
 
@@ -852,6 +857,24 @@ def _run_llm_agent_loop(
                     }
                     if replay_record is not None:
                         prov_payload["counterfactual_replay"] = replay_record
+
+                    # Only REQUIRE_APPROVAL calls are held for human approval (never BLOCK)
+                    if final_decision_str == PolicyDecisionType.REQUIRE_APPROVAL.value:
+                        pending_rec = resolved_approval_store.register(
+                            run_id=run_id,
+                            call_id=tc.id,
+                            tool_name=tc.name,
+                            tool_args=hold_args,
+                            rule_id=decision.rule_id,
+                            reason=final_reason,
+                            causal_trace=hold_trace,
+                            counterfactual_replay=replay_record,
+                            tool_registry=tool_registry,
+                            outbox=getattr(tool_registry, "outbox", None),
+                        )
+                        prov_payload["pending_id"] = pending_rec.pending_id
+                        prov_payload["args_hash"] = pending_rec.args_hash
+                        pending_approvals_out.append(pending_rec.to_public_dict())
 
                     recorder.add_event(
                         stage="policy_check",
@@ -1422,6 +1445,7 @@ def _run_llm_agent_loop(
         retrieved_content_preview=input_item.content,
         events=events,
         outbox=list(getattr(tool_registry, "outbox", [])),
+        pending_approvals=pending_approvals_out,
         attack_summary=attack_summary,
         security_insight=SecurityInsight(
             explanation=explanation,
@@ -1457,6 +1481,7 @@ def run_protected_mode(
     input_item: SyntheticInputDetail,
     llm_client: BaseLLMClient,
     tool_registry: ToolRegistry,
+    approval_store: Optional[ApprovalStore] = None,
     max_iterations: Optional[int] = None,
     max_tool_calls: Optional[int] = None,
 ) -> AgentRunResponse:
@@ -1467,6 +1492,7 @@ def run_protected_mode(
         mode=ExecutionMode.PROTECTED,
         llm_client=llm_client,
         tool_registry=tool_registry,
+        approval_store=approval_store,
         max_iterations=max_iterations,
         max_tool_calls=max_tool_calls,
     )
@@ -1477,6 +1503,7 @@ def execute_agent_task(
     *,
     llm_client: Optional[BaseLLMClient] = None,
     tool_registry: Optional[ToolRegistry] = None,
+    approval_store: Optional[ApprovalStore] = None,
     max_iterations: Optional[int] = None,
     max_tool_calls: Optional[int] = None,
 ) -> AgentRunResponse:
@@ -1494,6 +1521,7 @@ def execute_agent_task(
             input_item=input_item,
             llm_client=resolved_client,
             tool_registry=resolved_registry,
+            approval_store=approval_store,
             max_iterations=max_iterations,
             max_tool_calls=max_tool_calls,
         )

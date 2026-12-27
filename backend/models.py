@@ -1,8 +1,8 @@
 """Pydantic request, response, attack classification, and event models for AgentShield Phase 5."""
 
 from enum import Enum
-from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, field_validator
+from typing import Any, Dict, List, Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ExecutionMode(str, Enum):
@@ -157,9 +157,41 @@ class AgentRunResponse(BaseModel):
     retrieved_content_preview: str
     events: List[ExecutionEvent]
     outbox: List[Dict[str, Any]] = Field(default_factory=list)
+    pending_approvals: List[Dict[str, Any]] = Field(default_factory=list)
     attack_summary: AttackSummary
     security_insight: SecurityInsight
     created_at: str
+
+
+class ApprovalDecisionRequest(BaseModel):
+    """Client sends ONLY pending_id and decision — never tool name or arguments."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    pending_id: str = Field(..., min_length=1, max_length=128)
+    decision: Literal["approve", "reject"]
+
+    @field_validator("pending_id")
+    @classmethod
+    def validate_non_blank_pending_id(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("pending_id must not be empty.")
+        return cleaned
+
+
+class ApprovalDecisionResponse(BaseModel):
+    pending_id: str
+    run_id: str
+    call_id: str
+    tool_name: str
+    decision: str
+    execution_occurred: bool
+    args_hash: str
+    tool_result: Optional[Dict[str, Any]] = None
+    outbox: List[Dict[str, Any]] = Field(default_factory=list)
+    audit_message: str
+    decided_at: str
 
 
 class HealthResponse(BaseModel):
