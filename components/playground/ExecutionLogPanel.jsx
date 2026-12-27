@@ -90,13 +90,14 @@ export function ExecutionLogPanel({
   isStale,
   onRefreshRun,
   isRunning = false,
+  className,
 }) {
   const [selectedEventId, setSelectedEventId] = useState(null);
   const logs = execution?.logs || [];
   const counts = countLogStatuses(logs);
 
   return (
-    <Card>
+    <Card className={cn("flex flex-col", className)}>
       <CardHeader className="pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#777D75]">
@@ -137,9 +138,9 @@ export function ExecutionLogPanel({
 
       <Separator />
 
-      <CardContent className="pt-4">
+      <CardContent className="flex flex-1 flex-col pt-4">
         {!execution ? (
-          <div className="space-y-4 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4 sm:p-5">
+          <div className="flex flex-1 flex-col space-y-4 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4 sm:p-5">
             <div className="flex flex-col items-start justify-between gap-2.5 sm:flex-row sm:items-center">
               <div>
                 <p className="text-[13px] font-medium text-[#252A26]">

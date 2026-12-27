@@ -147,12 +147,12 @@ export function AgentPlayground() {
       </div>
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:px-8 lg:pb-12">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-stretch">
           {/* Left Column: Task, Execution Mode, Synthetic Input */}
           <div
             className={cn(
-              "space-y-5 lg:col-span-5 lg:block",
-              mobileTab === "configure" ? "block" : "hidden"
+              "flex-col gap-5 lg:flex",
+              mobileTab === "configure" ? "flex" : "hidden"
             )}
           >
             <TaskInputPanel
@@ -172,14 +172,15 @@ export function AgentPlayground() {
             <InputSelectorPanel
               selectedInputId={selectedInputId}
               onSelectInput={setSelectedInputId}
+              className="flex-1"
             />
           </div>
 
-          {/* Right Column: Sticky Execution Log & Results */}
+          {/* Right Column: Execution Log & Results (Symmetric height & scroll) */}
           <div
             className={cn(
-              "space-y-5 lg:sticky lg:top-[84px] lg:col-span-7 lg:block",
-              mobileTab === "telemetry" ? "block" : "hidden"
+              "flex-col gap-5 lg:flex",
+              mobileTab === "telemetry" ? "flex" : "hidden"
             )}
           >
             <ExecutionLogPanel
@@ -187,6 +188,7 @@ export function AgentPlayground() {
               isStale={isStale}
               onRefreshRun={handleRunAgent}
               isRunning={isRunning}
+              className="flex-1"
             />
             <ResultsPanel execution={execution} />
           </div>

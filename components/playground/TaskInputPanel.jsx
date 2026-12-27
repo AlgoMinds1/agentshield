@@ -50,7 +50,7 @@ export function TaskInputPanel({
 
       <Separator />
 
-      <CardContent className="space-y-4 pt-4">
+      <CardContent className="space-y-3.5 pt-4">
         <div>
           <label htmlFor="agent-task-input" className="sr-only">
             Agent task instruction
@@ -60,8 +60,8 @@ export function TaskInputPanel({
             value={taskPrompt}
             onChange={(e) => onChangePrompt(e.target.value)}
             placeholder="Read the latest project email and summarize its contents."
-            rows={3}
-            className="min-h-[104px] text-sm leading-relaxed"
+            rows={2}
+            className="min-h-[82px] text-sm leading-relaxed"
           />
         </div>
 
