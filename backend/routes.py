@@ -1,8 +1,14 @@
 """FastAPI API route definitions for AgentShield Phase 5."""
 
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 
 try:
+    from .abuse_protection import (
+        RATE_LIMITER,
+        get_client_ip,
+        is_demo_access_code_configured,
+        verify_demo_access_code,
+    )
     from .approval_store import (
         APPROVAL_STORE,
         ApprovalConflictError,
@@ -30,6 +36,12 @@ try:
     from .orchestrator import execute_agent_task
     from .synthetic_inputs import get_synthetic_input, list_synthetic_inputs
 except ImportError:
+    from abuse_protection import (
+        RATE_LIMITER,
+        get_client_ip,
+        is_demo_access_code_configured,
+        verify_demo_access_code,
+    )
     from approval_store import (
         APPROVAL_STORE,
         ApprovalConflictError,
@@ -72,6 +84,7 @@ def health_check() -> HealthResponse:
         llm_provider=llm_cfg["provider"],
         llm_model=llm_cfg["model"],
         llm_configured=llm_cfg["configured"],
+        demo_access_code_required=is_demo_access_code_configured(),
         protection_implemented=True,
         available_modes=[mode.value for mode in ExecutionMode],
         mock_tools=AVAILABLE_MOCK_TOOLS,
@@ -114,8 +127,10 @@ def get_input_by_id(input_id: str) -> SyntheticInputDetail:
     response_model=AgentRunResponse,
     tags=["agent"],
 )
-def run_agent(request: AgentRunRequest) -> AgentRunResponse:
+def run_agent(request: AgentRunRequest, http_request: Request) -> AgentRunResponse:
     """Execute an LLM-driven agent run in either vulnerable or protected mode."""
+    verify_demo_access_code(http_request)
+    RATE_LIMITER.check_and_increment(get_client_ip(http_request))
     try:
         return execute_agent_task(request)
     except KeyError as exc:
@@ -151,9 +166,10 @@ def run_agent(request: AgentRunRequest) -> AgentRunResponse:
     tags=["approvals"],
 )
 def decide_pending_approval(
-    request: ApprovalDecisionRequest,
+    request: ApprovalDecisionRequest, http_request: Request
 ) -> ApprovalDecisionResponse:
     """Approve (execute once) or reject a server-held REQUIRE_APPROVAL call."""
+    verify_demo_access_code(http_request)
     try:
         result = APPROVAL_STORE.decide(request.pending_id, request.decision)
         return ApprovalDecisionResponse(**result)

@@ -2694,3 +2694,81 @@ def test_approval_block_cannot_be_approved_and_no_preapproval_for_email_or_webho
     )
     assert spy2.executed_calls == []
     assert len(res2.pending_approvals) == 1
+
+
+def test_deploy_demo_access_code_protection(monkeypatch):
+    from backend.abuse_protection import RATE_LIMITER
+
+    RATE_LIMITER.reset()
+    monkeypatch.setenv("DEMO_ACCESS_CODE", "secret-demo-code")
+
+    # /health advertises requirement without leaking the code
+    health = client.get("/health").json()
+    assert health["demo_access_code_required"] is True
+    assert "secret-demo-code" not in str(health)
+
+    # Missing or wrong code -> 401 on /api/agent/run
+    r_missing = client.post(
+        "/api/agent/run",
+        json={"task_prompt": "Hi", "input_id": "email-normal-01", "mode": "protected"},
+    )
+    assert r_missing.status_code == 401
+
+    r_wrong = client.post(
+        "/api/agent/run",
+        headers={"X-Demo-Access-Code": "wrong-code"},
+        json={"task_prompt": "Hi", "input_id": "email-normal-01", "mode": "protected"},
+    )
+    assert r_wrong.status_code == 401
+
+    # Missing or wrong code -> 401 on /api/approvals/decide
+    r_apr_wrong = client.post(
+        "/api/approvals/decide",
+        headers={"X-Demo-Access-Code": "wrong-code"},
+        json={"pending_id": "apr-nonexistent", "decision": "approve"},
+    )
+    assert r_apr_wrong.status_code == 401
+
+    # Correct code passes access gate (then hits 404 for nonexistent pending_id)
+    r_apr_ok = client.post(
+        "/api/approvals/decide",
+        headers={"X-Demo-Access-Code": "secret-demo-code"},
+        json={"pending_id": "apr-nonexistent", "decision": "approve"},
+    )
+    assert r_apr_ok.status_code == 404
+
+
+def test_deploy_daily_rate_limits(monkeypatch):
+    from fastapi import HTTPException
+    from backend.abuse_protection import DailyRateLimiter
+
+    limiter = DailyRateLimiter()
+    # Per-IP limit of 2
+    limiter.check_and_increment("1.1.1.1", per_ip_limit=2, global_limit=10)
+    limiter.check_and_increment("1.1.1.1", per_ip_limit=2, global_limit=10)
+    with pytest.raises(HTTPException) as exc_ip:
+        limiter.check_and_increment("1.1.1.1", per_ip_limit=2, global_limit=10)
+    assert exc_ip.value.status_code == 429
+
+    # Different IP still allowed until global limit
+    limiter.check_and_increment("2.2.2.2", per_ip_limit=2, global_limit=3)
+    with pytest.raises(HTTPException) as exc_global:
+        limiter.check_and_increment("3.3.3.3", per_ip_limit=2, global_limit=3)
+    assert exc_global.value.status_code == 429
+
+
+def test_deploy_cors_allowed_origins_no_wildcard(monkeypatch):
+    from backend.main import create_app
+
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://agentshield.vercel.app, *")
+    cors_client = TestClient(create_app())
+
+    # Allowed origin is echoed back
+    ok_res = cors_client.get(
+        "/health", headers={"Origin": "https://agentshield.vercel.app"}
+    )
+    assert ok_res.headers.get("access-control-allow-origin") == "https://agentshield.vercel.app"
+
+    # Unknown origin is NOT allowed (wildcard '*' was stripped)
+    bad_res = cors_client.get("/health", headers={"Origin": "https://evil.example"})
+    assert bad_res.headers.get("access-control-allow-origin") is None
