@@ -158,6 +158,8 @@ class AgentRunResponse(BaseModel):
     events: List[ExecutionEvent]
     outbox: List[Dict[str, Any]] = Field(default_factory=list)
     pending_approvals: List[Dict[str, Any]] = Field(default_factory=list)
+    decision_audit_log: List[Dict[str, Any]] = Field(default_factory=list)
+    audit_chain_valid: bool = True
     attack_summary: AttackSummary
     security_insight: SecurityInsight
     created_at: str
