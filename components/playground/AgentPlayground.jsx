@@ -24,6 +24,7 @@ import {
   fetchSyntheticInputById,
   fetchSyntheticInputs,
   runAgentTask,
+  submitApprovalDecision,
 } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +41,8 @@ export function AgentPlayground() {
   const [runError, setRunError] = useState(null);
   const [backendStatus, setBackendStatus] = useState(null);
   const [mobileTab, setMobileTab] = useState("configure");
+  const [approvalBusyId, setApprovalBusyId] = useState(null);
+  const [approvalError, setApprovalError] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -147,6 +150,38 @@ export function AgentPlayground() {
     setExecution(null);
     setLastRunConfig(null);
     setRunError(null);
+    setApprovalError(null);
+  }
+
+  async function handleApprovalDecision(pendingId, decision) {
+    if (!pendingId || approvalBusyId) return;
+    setApprovalBusyId(pendingId);
+    setApprovalError(null);
+    try {
+      const result = await submitApprovalDecision({ pendingId, decision });
+      setExecution((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          outbox: Array.isArray(result.outbox) ? result.outbox : prev.outbox,
+          pendingApprovals: (prev.pendingApprovals || []).map((item) =>
+            item.pending_id === pendingId
+              ? {
+                  ...item,
+                  status: result.decision,
+                  execution_occurred: Boolean(result.execution_occurred),
+                  audit_message: result.audit_message,
+                  decided_at: result.decided_at,
+                }
+              : item
+          ),
+        };
+      });
+    } catch (err) {
+      setApprovalError(err?.message || "Approval decision failed.");
+    } finally {
+      setApprovalBusyId(null);
+    }
   }
 
   return (
@@ -249,7 +284,12 @@ export function AgentPlayground() {
               runError={runError}
               className="flex-1"
             />
-            <ResultsPanel execution={execution} />
+            <ResultsPanel
+              execution={execution}
+              onApprovalDecision={handleApprovalDecision}
+              approvalBusyId={approvalBusyId}
+              approvalError={approvalError}
+            />
           </div>
         </div>
       </main>

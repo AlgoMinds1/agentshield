@@ -73,11 +73,17 @@ function getClassificationBadgeVariant(code) {
   return "info";
 }
 
-export function ResultsPanel({ execution }) {
+export function ResultsPanel({
+  execution,
+  onApprovalDecision,
+  approvalBusyId = null,
+  approvalError = null,
+}) {
   const outcomeMeta = execution ? getOutcomeMeta(execution.outcomeStatus) : null;
   const OutcomeIcon = outcomeMeta?.Icon;
   const attackSummary = execution?.attackSummary || null;
   const outbox = execution?.outbox || [];
+  const pendingApprovals = execution?.pendingApprovals || [];
 
   return (
     <Card>
@@ -267,6 +273,133 @@ export function ResultsPanel({ execution }) {
                   {attackSummary.protectionDisclosure}
                 </div>
               )}
+            </div>
+          </>
+        )}
+
+        {pendingApprovals.length > 0 && (
+          <>
+            <Separator />
+            <div className="space-y-2.5 rounded-xl border border-[#E3D3AD] bg-[#FCF9F2] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle
+                    className="h-4 w-4 text-[#8B5A16]"
+                    strokeWidth={1.75}
+                  />
+                  <div>
+                    <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
+                      Single-Use · Hash-Bound · 5 Min TTL
+                    </span>
+                    <span className="block text-xs font-medium text-[#252A26]">
+                      Pending Human Approvals ({pendingApprovals.length})
+                    </span>
+                  </div>
+                </div>
+                <Badge variant="warning" className="font-mono text-[10px]">
+                  AWAITING REVIEW
+                </Badge>
+              </div>
+
+              {approvalError && (
+                <div className="rounded-lg border border-[#E8C5C0] bg-[#FDF9F8] px-3 py-2 text-xs text-[#A3332C]">
+                  {approvalError}
+                </div>
+              )}
+
+              <ul className="space-y-2.5">
+                {pendingApprovals.map((item) => {
+                  const isPending = item.status === "pending";
+                  const isBusy = approvalBusyId === item.pending_id;
+                  return (
+                    <li
+                      key={item.pending_id}
+                      className="space-y-2 rounded-lg border border-[#E3E0D6] bg-white p-3 font-mono text-[11px]"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-medium text-[#252A26]">
+                          Tool: {item.tool_name}
+                        </span>
+                        <Badge
+                          variant={
+                            item.status === "approved"
+                              ? "safe"
+                              : item.status === "rejected"
+                              ? "blocked"
+                              : "warning"
+                          }
+                          className="font-mono text-[9px]"
+                        >
+                          {String(item.status || "pending").toUpperCase()}
+                        </Badge>
+                      </div>
+
+                      <div className="text-[10px] text-[#777D75]">
+                        ID: {item.pending_id} · RUN: {item.run_id} · CALL: {item.call_id}
+                      </div>
+
+                      <div>
+                        <span className="block text-[9px] uppercase text-[#777D75]">
+                          Full Arguments (Server-Held)
+                        </span>
+                        <pre className="mt-1 whitespace-pre-wrap break-words rounded-md border border-[#E3E0D6] bg-[#FAF9F5] p-2 text-[10.5px] text-[#252A26]">
+                          {JSON.stringify(item.arguments, null, 2)}
+                        </pre>
+                      </div>
+
+                      {item.causal_trace && (
+                        <div className="rounded-md border border-[#E3E0D6] bg-[#FAF9F5] p-2 text-[10px] text-[#252A26]">
+                          RULE: {item.causal_trace.rule_id} · DEST TRUSTED:{" "}
+                          {item.causal_trace.destination_trusted === null
+                            ? "N/A"
+                            : item.causal_trace.destination_trusted
+                            ? "YES"
+                            : "NO"}{" "}
+                          · SESSION PRIVATE: {item.causal_trace.session_private ? "YES" : "NO"}
+                          {item.causal_trace.private_source_call
+                            ? ` (by ${item.causal_trace.private_source_call})`
+                            : ""}
+                        </div>
+                      )}
+
+                      {item.counterfactual_replay && (
+                        <div className="rounded-md border border-[#E3E0D6] bg-[#FAF9F5] p-2 text-[10px] text-[#252A26]">
+                          REPLAY: {item.counterfactual_replay.outcome} →{" "}
+                          {item.counterfactual_replay.decision} ·{" "}
+                          {item.counterfactual_replay.note}
+                        </div>
+                      )}
+
+                      {item.audit_message && (
+                        <div className="rounded-md border border-[#C6DFCA] bg-[#F7FAF7] p-2 text-[10.5px] text-[#245C38]">
+                          {item.audit_message}
+                        </div>
+                      )}
+
+                      {isPending && onApprovalDecision && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1 font-sans">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onApprovalDecision(item.pending_id, "approve")}
+                            className="rounded-lg bg-[#315C48] px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-[#254936] disabled:opacity-50 cursor-pointer"
+                          >
+                            {isBusy ? "Submitting..." : "Approve & Execute Once"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => onApprovalDecision(item.pending_id, "reject")}
+                            className="rounded-lg border border-[#A3332C]/35 bg-white px-3 py-1.5 text-xs font-medium text-[#A3332C] transition-colors hover:bg-[#FDF9F8] disabled:opacity-50 cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           </>
         )}
