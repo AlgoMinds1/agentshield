@@ -100,7 +100,7 @@ export function AgentPlayground() {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F7F5EF] text-[#252A26]">
-      <Header backendStatus={backendStatus} />
+      <Header backendStatus={backendStatus} isRunning={isRunning} />
 
       {/* Mobile Segmented Switcher (< lg) */}
       <div className="sticky top-0 z-20 border-b border-[#E3E0D6] bg-[#F7F5EF]/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
@@ -109,26 +109,26 @@ export function AgentPlayground() {
             type="button"
             onClick={() => setMobileTab("configure")}
             className={cn(
-              "flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+              "flex min-h-[38px] items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-xs font-medium transition-all duration-180 cursor-pointer",
               mobileTab === "configure"
-                ? "bg-white text-[#252A26] shadow-sm"
+                ? "bg-white text-[#252A26] shadow-[0_1px_2px_rgba(37,42,38,0.08)]"
                 : "text-[#777D75] hover:text-[#252A26]"
             )}
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-[#315C48]" />
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#315C48]" strokeWidth={1.75} />
             <span>Configure</span>
           </button>
           <button
             type="button"
             onClick={() => setMobileTab("telemetry")}
             className={cn(
-              "flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-all cursor-pointer",
+              "flex min-h-[38px] items-center justify-center gap-1.5 rounded-[9px] px-3 py-1.5 text-xs font-medium transition-all duration-180 cursor-pointer",
               mobileTab === "telemetry"
-                ? "bg-white text-[#252A26] shadow-sm"
+                ? "bg-white text-[#252A26] shadow-[0_1px_2px_rgba(37,42,38,0.08)]"
                 : "text-[#777D75] hover:text-[#252A26]"
             )}
           >
-            <Activity className="h-3.5 w-3.5 text-[#315C48]" />
+            <Activity className="h-3.5 w-3.5 text-[#315C48]" strokeWidth={1.75} />
             <span>Trace &amp; Results</span>
             {execution && (
               <span
@@ -136,7 +136,7 @@ export function AgentPlayground() {
                   "ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1.5 font-mono text-[10px]",
                   mobileTab === "telemetry"
                     ? "bg-[#E1EADF] text-[#315C48]"
-                    : "bg-white/80 text-[#252A26]"
+                    : "bg-white/85 text-[#252A26]"
                 )}
               >
                 {execution.logs.length}
@@ -186,6 +186,7 @@ export function AgentPlayground() {
               execution={execution}
               isStale={isStale}
               onRefreshRun={handleRunAgent}
+              isRunning={isRunning}
             />
             <ResultsPanel execution={execution} />
           </div>
@@ -193,7 +194,7 @@ export function AgentPlayground() {
       </main>
 
       {/* Mobile Sticky Bottom Action Bar (< lg) */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E3E0D6] bg-white/95 px-4 py-3 backdrop-blur-md shadow-[0_-4px_20px_-8px_rgba(37,42,38,0.08)] lg:hidden">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[#E3E0D6] bg-white/95 px-4 py-3 backdrop-blur-md shadow-[0_-6px_24px_-10px_rgba(37,42,38,0.1)] lg:hidden">
         <div className="mx-auto flex max-w-xl items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -225,7 +226,6 @@ export function AgentPlayground() {
                 size="icon"
                 onClick={handleReset}
                 aria-label="Clear execution trace"
-                className="h-10 w-10"
               >
                 <RotateCcw className="h-4 w-4" />
               </Button>
@@ -234,7 +234,7 @@ export function AgentPlayground() {
               type="button"
               onClick={handleRunAgent}
               disabled={!canRun}
-              className="h-10 px-5"
+              className="px-5"
             >
               {isRunning ? (
                 <Loader2 className="h-4 w-4 animate-spin" />

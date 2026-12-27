@@ -22,20 +22,26 @@ function getOutcomeMeta(outcomeStatus) {
     return {
       variant: "blocked",
       Icon: ShieldAlert,
-      boxBorder: "border-[#E8C5C0] bg-[#FDF8F7]",
+      iconColor: "text-[#A3332C]",
+      boxStyle:
+        "border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#FDF9F8]",
     };
   }
   if (outcomeStatus === "protected") {
     return {
       variant: "safe",
       Icon: ShieldCheck,
-      boxBorder: "border-[#C6DFCA] bg-[#F5FAF5]",
+      iconColor: "text-[#245C38]",
+      boxStyle:
+        "border-[#C6DFCA] border-l-[3px] border-l-[#315C48] bg-[#F7FAF7]",
     };
   }
   return {
     variant: "safe",
     Icon: CheckCircle2,
-    boxBorder: "border-[#C6DFCA] bg-[#F5FAF5]",
+    iconColor: "text-[#245C38]",
+    boxStyle:
+      "border-[#C6DFCA] border-l-[3px] border-l-[#315C48] bg-[#F7FAF7]",
   };
 }
 
@@ -45,15 +51,14 @@ export function ResultsPanel({ execution }) {
 
   return (
     <Card>
-      <CardHeader className="pb-3">
+      <CardHeader className="pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <MessageSquareText className="h-4 w-4 text-[#315C48]" />
-            <CardTitle>Results Panel</CardTitle>
-          </div>
+          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#777D75]">
+            Execution Outcome
+          </span>
           {execution ? (
             <Badge variant={outcomeMeta.variant}>
-              <OutcomeIcon className="h-3.5 w-3.5" />
+              <OutcomeIcon className="h-3.5 w-3.5" strokeWidth={1.9} />
               {execution.outcomeLabel}
             </Badge>
           ) : (
@@ -62,38 +67,55 @@ export function ResultsPanel({ execution }) {
             </Badge>
           )}
         </div>
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <MessageSquareText
+            className="h-4 w-4 text-[#315C48]"
+            strokeWidth={1.75}
+          />
+          <CardTitle>Results Panel</CardTitle>
+        </div>
         <CardDescription>
-          Simulated final agent response and reserved security insight panels.
+          Final simulated agent output and reserved security-analysis modules.
         </CardDescription>
       </CardHeader>
 
-      <CardContent className="space-y-4">
+      <Separator />
+
+      <CardContent className="space-y-4 pt-4">
+        {/* Final Agent Response */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-[#252A26]">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#777D75]">
               Agent Final Response
             </span>
-            <span className="font-mono text-[10px] uppercase tracking-wider text-[#777D75]">
+            <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#777D75]">
               Simulated Output
             </span>
           </div>
 
           <div
             className={cn(
-              "rounded-xl border p-4 transition-colors",
+              "rounded-xl border p-4 transition-colors duration-180",
               execution
-                ? outcomeMeta.boxBorder
+                ? outcomeMeta.boxStyle
                 : "border-[#E3E0D6] bg-[#FAF9F5]"
             )}
           >
             {execution ? (
-              <p className="text-sm leading-relaxed text-[#252A26]">
-                {execution.summary}
-              </p>
+              <div className="flex items-start gap-2.5">
+                <OutcomeIcon
+                  className={cn("mt-0.5 h-4 w-4 shrink-0", outcomeMeta.iconColor)}
+                  strokeWidth={1.85}
+                />
+                <p className="text-sm leading-[1.65] text-[#252A26]">
+                  {execution.summary}
+                </p>
+              </div>
             ) : (
-              <p className="text-xs text-[#777D75]">
-                Run the playground to inspect the simulated agent response and
-                task outcome for the selected input and mode.
+              <p className="text-xs leading-relaxed text-[#777D75]">
+                Execute a simulated run to view the agent&apos;s final response,
+                task outcome status, and security trace summary.
               </p>
             )}
           </div>
@@ -101,29 +123,49 @@ export function ResultsPanel({ execution }) {
 
         <Separator />
 
+        {/* Security Explanation & Causal Provenance Modules */}
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <div className="rounded-xl border border-[#E3E0D6] bg-[#EFECE2]/55 p-4">
+          <div className="rounded-xl border border-[#E3E0D6] bg-[#EFECE2]/50 p-4">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#252A26]">
-                <Lock className="h-3.5 w-3.5 shrink-0 text-[#315C48]" />
-                <span>Security Explanation</span>
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E3E0D6] bg-white text-[#315C48]">
+                  <Lock className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
+                    Policy Analysis
+                  </span>
+                  <span className="block text-xs font-medium text-[#252A26]">
+                    Security Explanation
+                  </span>
+                </div>
               </div>
               <Badge variant="info" className="font-mono text-[10px]">
                 Phase 2
               </Badge>
             </div>
-            <p className="mt-2.5 text-xs leading-relaxed text-[#777D75]">
+
+            <p className="mt-3 text-xs leading-relaxed text-[#777D75]">
               {execution
                 ? execution.securityPlaceholder.explanation
                 : "Reserved for FastAPI policy engine rationale, risk classification, and mitigation details."}
             </p>
           </div>
 
-          <div className="rounded-xl border border-[#E3E0D6] bg-[#EFECE2]/55 p-4">
+          <div className="rounded-xl border border-[#E3E0D6] bg-[#EFECE2]/50 p-4">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-xs font-medium text-[#252A26]">
-                <GitBranch className="h-3.5 w-3.5 shrink-0 text-[#315D85]" />
-                <span>Causal &amp; Provenance Trace</span>
+              <div className="flex items-center gap-2">
+                <span className="flex h-6 w-6 items-center justify-center rounded-md border border-[#E3E0D6] bg-white text-[#315D85]">
+                  <GitBranch className="h-3.5 w-3.5" strokeWidth={1.75} />
+                </span>
+                <div>
+                  <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
+                    Taint Lineage
+                  </span>
+                  <span className="block text-xs font-medium text-[#252A26]">
+                    Causal &amp; Provenance Trace
+                  </span>
+                </div>
               </div>
               <Badge variant="info" className="font-mono text-[10px]">
                 Phase 2
@@ -131,7 +173,7 @@ export function ResultsPanel({ execution }) {
             </div>
 
             {execution ? (
-              <ul className="mt-2.5 space-y-1.5">
+              <ul className="mt-3 space-y-1.5">
                 {execution.securityPlaceholder.causalTrace.map((node, idx) => (
                   <li
                     key={idx}
@@ -142,7 +184,7 @@ export function ResultsPanel({ execution }) {
                 ))}
               </ul>
             ) : (
-              <p className="mt-2.5 text-xs leading-relaxed text-[#777D75]">
+              <p className="mt-3 text-xs leading-relaxed text-[#777D75]">
                 Reserved for instruction-provenance lineage and taint propagation
                 graphs across tool calls.
               </p>

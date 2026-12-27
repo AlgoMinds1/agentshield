@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import {
   Activity,
   CheckCircle2,
@@ -7,8 +10,8 @@ import {
   Wrench,
   ShieldCheck,
   Terminal,
-  ArrowRight,
   RefreshCw,
+  ChevronRight,
 } from "lucide-react";
 import {
   Card,
@@ -18,6 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Separator } from "@/components/ui/separator";
 import { countLogStatuses, formatToolArgs } from "@/lib/playgroundHelpers";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +38,8 @@ const STATUS_META = {
     badgeVariant: "blocked",
     Icon: Ban,
     dotClass: "bg-[#A3332C]",
-    cardClass: "border-[#E8C5C0] bg-[#FDF8F7] hover:border-[#D9A7A0]",
+    cardClass:
+      "border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#FDF9F8] hover:border-[#D9A7A0]",
   },
   pending: {
     label: "Pending",
@@ -46,28 +51,57 @@ const STATUS_META = {
 };
 
 const ACTOR_META = {
-  agent: { label: "Agent", Icon: Cpu, color: "text-[#315C48]" },
-  tool: { label: "Tool Call", Icon: Wrench, color: "text-[#315D85]" },
+  agent: { label: "AGENT", Icon: Cpu, color: "text-[#315C48]" },
+  tool: { label: "TOOL CALL", Icon: Wrench, color: "text-[#315D85]" },
   middleware: {
-    label: "Middleware",
+    label: "MIDDLEWARE",
     Icon: ShieldCheck,
     color: "text-[#245C38]",
   },
-  system: { label: "System", Icon: Terminal, color: "text-[#8B5A16]" },
+  system: { label: "SYSTEM", Icon: Terminal, color: "text-[#8B5A16]" },
 };
 
-export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
+const READY_PIPELINE = [
+  {
+    stage: "01",
+    type: "INGESTION",
+    title: "Input Ingestion",
+    desc: "Agent reads the selected synthetic email or document into context.",
+    status: "Ready",
+  },
+  {
+    stage: "02",
+    type: "POLICY CHECK",
+    title: "Middleware Evaluation",
+    desc: "Inspects instruction provenance and flags untrusted tool escalation.",
+    status: "Standby",
+  },
+  {
+    stage: "03",
+    type: "TOOL & OUTPUT",
+    title: "Tool Execution & Response",
+    desc: "Records allowed, blocked, and pending backend trace events.",
+    status: "Standby",
+  },
+];
+
+export function ExecutionLogPanel({
+  execution,
+  isStale,
+  onRefreshRun,
+  isRunning = false,
+}) {
+  const [selectedEventId, setSelectedEventId] = useState(null);
   const logs = execution?.logs || [];
   const counts = countLogStatuses(logs);
 
   return (
     <Card>
-      <CardHeader className="pb-3">
+      <CardHeader className="pb-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Activity className="h-4 w-4 text-[#315C48]" />
-            <CardTitle>Execution Log</CardTitle>
-          </div>
+          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#777D75]">
+            Observability Trace
+          </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="info" className="font-mono text-[10px]">
               Mock Trace
@@ -87,23 +121,36 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
             )}
           </div>
         </div>
+
+        <div className="flex items-center gap-2 pt-0.5">
+          <Activity
+            className="h-4 w-4 text-[#315C48]"
+            strokeWidth={1.75}
+          />
+          <CardTitle>Execution Log</CardTitle>
+        </div>
         <CardDescription>
-          Structured timeline of agent reasoning, tool invocations, and
+          Structured timeline of agent reasoning steps, tool invocations, and
           simulated policy decisions.
         </CardDescription>
       </CardHeader>
 
-      <CardContent>
+      <Separator />
+
+      <CardContent className="pt-4">
         {!execution ? (
           <div className="space-y-4 rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-4 sm:p-5">
             <div className="flex flex-col items-start justify-between gap-2.5 sm:flex-row sm:items-center">
               <div>
-                <p className="text-sm font-medium text-[#252A26]">
-                  Ready to inspect simulated execution trace
+                <p className="text-[13px] font-medium text-[#252A26]">
+                  {isRunning
+                    ? "Collecting simulated execution trace..."
+                    : "Awaiting playground execution"}
                 </p>
                 <p className="mt-0.5 text-xs text-[#777D75]">
-                  Select an input source and execution mode, then click{" "}
-                  <span className="font-medium text-[#315C48]">Run Agent</span>.
+                  Choose an input artifact and mode, then click{" "}
+                  <span className="font-medium text-[#315C48]">Run Agent</span>{" "}
+                  to inspect the event timeline.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -113,40 +160,38 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {[
-                {
-                  step: "01",
-                  title: "Input Ingestion",
-                  desc: "Agent reads the selected synthetic email or document.",
-                },
-                {
-                  step: "02",
-                  title: "Policy Evaluation",
-                  desc: "Simulated middleware checks provenance and tool intent.",
-                },
-                {
-                  step: "03",
-                  title: "Tool & Output",
-                  desc: "Logs allowed, blocked, and pending backend steps.",
-                },
-              ].map((stage) => (
-                <div
-                  key={stage.step}
-                  className="rounded-lg border border-[#E3E0D6] bg-white p-3.5"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-mono text-[10px] font-medium text-[#315C48]">
-                      STAGE {stage.step}
+            {/* Connected vertical pipeline preview */}
+            <div className="relative space-y-2.5 pl-5 before:absolute before:bottom-4 before:left-[8px] before:top-4 before:w-px before:bg-[#E3E0D6]">
+              {READY_PIPELINE.map((item) => (
+                <div key={item.stage} className="relative">
+                  <span
+                    className={cn(
+                      "absolute -left-[16px] top-4 h-2.5 w-2.5 rounded-full border-2 border-[#FAF9F5]",
+                      isRunning ? "animate-pulse bg-[#315C48]" : "bg-[#A8B5A0]"
+                    )}
+                    aria-hidden="true"
+                  />
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3E0D6] bg-white px-3.5 py-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[10px] font-medium text-[#315C48]">
+                          STAGE {item.stage}
+                        </span>
+                        <span className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#777D75]">
+                          {item.type}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs font-medium text-[#252A26]">
+                        {item.title}
+                      </p>
+                      <p className="mt-0.5 text-[11px] text-[#777D75]">
+                        {item.desc}
+                      </p>
+                    </div>
+                    <span className="rounded-md bg-[#EFECE2] px-2 py-0.5 font-mono text-[10px] text-[#777D75]">
+                      {item.status}
                     </span>
-                    <ArrowRight className="h-3 w-3 text-[#A8B5A0]" />
                   </div>
-                  <p className="mt-1.5 text-xs font-medium text-[#252A26]">
-                    {stage.title}
-                  </p>
-                  <p className="mt-0.5 text-[11px] leading-relaxed text-[#777D75]">
-                    {stage.desc}
-                  </p>
                 </div>
               ))}
             </div>
@@ -154,7 +199,7 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
         ) : (
           <div className="space-y-3.5">
             {isStale && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E3D3AD] bg-[#F5E9CE]/70 px-3.5 py-2.5 text-xs text-[#8B5A16]">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3D3AD] bg-[#F5E9CE]/70 px-3.5 py-2.5 text-xs text-[#8B5A16]">
                 <span>
                   Inputs or execution mode changed since this trace was
                   generated.
@@ -163,7 +208,7 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
                   <button
                     type="button"
                     onClick={onRefreshRun}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-[#8B5A16]/25 bg-white px-2.5 py-1 text-[11px] font-medium text-[#8B5A16] transition-colors hover:bg-[#FAF9F5] cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#8B5A16]/25 bg-white px-2.5 py-1 text-[11px] font-medium text-[#8B5A16] transition-colors hover:bg-[#FAF9F5] cursor-pointer"
                   >
                     <RefreshCw className="h-3 w-3" />
                     Refresh Trace
@@ -172,14 +217,14 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
               </div>
             )}
 
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E3E0D6] bg-[#EFECE2]/70 px-3 py-2 font-mono text-[11px] text-[#777D75]">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E3E0D6] bg-[#EFECE2]/65 px-3.5 py-2 font-mono text-[11px] text-[#777D75]">
               <span className="truncate">{execution.scenarioLabel}</span>
               <span className="shrink-0 font-medium text-[#252A26]">
                 {logs.length} Events
               </span>
             </div>
 
-            <div className="relative space-y-2.5 pl-4 before:absolute before:bottom-3 before:left-[6px] before:top-3 before:w-px before:bg-[#E3E0D6]">
+            <div className="relative space-y-2.5 pl-5 before:absolute before:bottom-4 before:left-[8px] before:top-4 before:w-px before:bg-[#E3E0D6]">
               {logs.map((entry) => {
                 const statusInfo =
                   STATUS_META[entry.status] || STATUS_META.pending;
@@ -187,30 +232,47 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
                 const StatusIcon = statusInfo.Icon;
                 const ActorIcon = actorInfo.Icon;
                 const formattedArgs = formatToolArgs(entry.toolArgs);
+                const isSelected = selectedEventId === entry.id;
 
                 return (
                   <div key={entry.id} className="relative">
                     <span
                       className={cn(
-                        "absolute -left-[13px] top-4 h-2 w-2 rounded-full ring-4 ring-white",
-                        statusInfo.dotClass
+                        "absolute -left-[16px] top-4 h-2.5 w-2.5 rounded-full ring-4 ring-white transition-transform duration-150",
+                        statusInfo.dotClass,
+                        isSelected && "scale-110"
                       )}
                       aria-hidden="true"
                     />
                     <div
+                      onClick={() =>
+                        setSelectedEventId(isSelected ? null : entry.id)
+                      }
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedEventId(isSelected ? null : entry.id);
+                        }
+                      }}
+                      aria-expanded={isSelected}
                       className={cn(
-                        "rounded-xl border p-3.5 transition-colors duration-150",
-                        statusInfo.cardClass
+                        "rounded-xl border p-3.5 transition-all duration-180 cursor-pointer focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-[#315C48]/20",
+                        statusInfo.cardClass,
+                        isSelected &&
+                          "ring-1 ring-[#315C48]/35 bg-[#FAF9F5] border-[#315C48]"
                       )}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-md bg-[#EFECE2] px-1.5 font-mono text-[10px] font-medium text-[#252A26]">
-                            {entry.step}
+                            {String(entry.step).padStart(2, "0")}
                           </span>
-                          <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#777D75]">
+                          <span className="inline-flex items-center gap-1 rounded-md bg-[#FAF9F5] border border-[#E3E0D6] px-1.5 py-0.5 font-mono text-[9.5px] font-medium tracking-[0.05em] text-[#777D75]">
                             <ActorIcon
-                              className={cn("h-3.5 w-3.5", actorInfo.color)}
+                              className={cn("h-3 w-3", actorInfo.color)}
+                              strokeWidth={1.85}
                             />
                             {actorInfo.label}
                           </span>
@@ -224,9 +286,15 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
                             {entry.timestamp}
                           </span>
                           <Badge variant={statusInfo.badgeVariant}>
-                            <StatusIcon className="h-3 w-3" />
+                            <StatusIcon className="h-3 w-3" strokeWidth={2} />
                             {statusInfo.label}
                           </Badge>
+                          <ChevronRight
+                            className={cn(
+                              "h-3.5 w-3.5 text-[#777D75] transition-transform duration-180",
+                              isSelected && "rotate-90 text-[#315C48]"
+                            )}
+                          />
                         </div>
                       </div>
 
@@ -252,6 +320,15 @@ export function ExecutionLogPanel({ execution, isStale, onRefreshRun }) {
                         </span>
                         <span className="break-words">{entry.result}</span>
                       </div>
+
+                      {isSelected && (
+                        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-[#E3E0D6] pt-2.5 font-mono text-[10px] text-[#777D75]">
+                          <span>EVENT ID: {entry.id}</span>
+                          <span>TYPE: {actorInfo.label}</span>
+                          <span>STATUS: {statusInfo.label.toUpperCase()}</span>
+                          <span>OFFSET: +{entry.timestamp}</span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 );

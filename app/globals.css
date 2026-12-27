@@ -22,10 +22,10 @@
   --color-ring: var(--ring);
   --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
 }
 
 :root {
@@ -64,10 +64,11 @@
 
   body {
     @apply bg-background text-foreground font-sans antialiased selection:bg-[#E1EADF] selection:text-[#252A26];
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
 
-/* Subtle warm scrollbars */
+/* Refined warm scrollbars for document and log panels */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -78,7 +79,7 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D3CFC2;
+  background: #D7D3C7;
   border-radius: 9999px;
 }
 
