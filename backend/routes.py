@@ -1,8 +1,15 @@
-"""FastAPI API route definitions for AgentShield Phase 2."""
+"""FastAPI API route definitions for AgentShield Phase 3."""
 
 from fastapi import APIRouter, HTTPException, status
 
 try:
+    from .llm_client import (
+        LLMConfigurationError,
+        LLMProviderError,
+        LLMRateLimitError,
+        LLMTimeoutError,
+        resolve_provider_config,
+    )
     from .mock_tools import AVAILABLE_MOCK_TOOLS
     from .models import (
         AgentRunRequest,
@@ -15,6 +22,13 @@ try:
     from .orchestrator import execute_agent_task
     from .synthetic_inputs import get_synthetic_input, list_synthetic_inputs
 except ImportError:
+    from llm_client import (
+        LLMConfigurationError,
+        LLMProviderError,
+        LLMRateLimitError,
+        LLMTimeoutError,
+        resolve_provider_config,
+    )
     from mock_tools import AVAILABLE_MOCK_TOOLS
     from models import (
         AgentRunRequest,
@@ -32,12 +46,17 @@ router = APIRouter()
 
 @router.get("/health", response_model=HealthResponse, tags=["system"])
 def health_check() -> HealthResponse:
-    """Return service health and Phase 2 simulation capabilities."""
+    """Return service health, LLM provider status, and Phase 3 capabilities."""
+    llm_cfg = resolve_provider_config()
     return HealthResponse(
         status="ok",
         service="agentshield-backend",
-        phase="phase-2-simulated-execution",
+        phase="phase-3-llm-agent",
         simulation_only=True,
+        llm_provider=llm_cfg["provider"],
+        llm_model=llm_cfg["model"],
+        llm_configured=llm_cfg["configured"],
+        protection_implemented=False,
         available_modes=[mode.value for mode in ExecutionMode],
         mock_tools=AVAILABLE_MOCK_TOOLS,
     )
@@ -80,11 +99,31 @@ def get_input_by_id(input_id: str) -> SyntheticInputDetail:
     tags=["agent"],
 )
 def run_agent(request: AgentRunRequest) -> AgentRunResponse:
-    """Execute a simulated agent run in either vulnerable or protected mode."""
+    """Execute an LLM-driven agent run in either vulnerable or protected mode."""
     try:
         return execute_agent_task(request)
     except KeyError as exc:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=str(exc).strip("\"'"),
+        ) from exc
+    except LLMConfigurationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+    except LLMTimeoutError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            detail=str(exc),
+        ) from exc
+    except LLMRateLimitError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=str(exc),
+        ) from exc
+    except LLMProviderError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
         ) from exc

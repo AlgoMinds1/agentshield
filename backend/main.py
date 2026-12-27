@@ -1,6 +1,8 @@
-"""AgentShield Phase 2 FastAPI application entry point."""
+"""AgentShield Phase 3 FastAPI application entry point."""
 
 import os
+from pathlib import Path
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,15 +11,20 @@ try:
 except ImportError:
     from routes import router
 
+# Load optional .env file from project root or backend/ without overriding shell vars
+_ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(dotenv_path=_ROOT_DIR / ".env", override=False)
+load_dotenv(dotenv_path=Path(__file__).resolve().parent / ".env", override=False)
+
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AgentShield API",
         description=(
-            "Phase 2 simulated agent orchestration and mock tool infrastructure "
-            "for AgentShield (RP-2)."
+            "Phase 3 LLM-driven agent orchestration and controlled mock tool "
+            "infrastructure for AgentShield (RP-2)."
         ),
-        version="0.2.0",
+        version="0.3.0",
     )
 
     cors_env = os.getenv(

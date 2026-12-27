@@ -118,7 +118,13 @@ export function AgentPlayground() {
       setBackendStatus((prev) => ({
         ...prev,
         connected: true,
-        statusLabel: "Phase 2 · FastAPI Simulated Execution",
+        llmConfigured: true,
+        llmProvider: result.llmProvider,
+        llmModel: result.llmModel,
+        statusLabel:
+          result.llmProvider && result.llmModel
+            ? `Phase 3 · ${result.llmProvider}/${result.llmModel} (Mock Tools)`
+            : "Phase 3 · LLM Connected (Mock Tools)",
       }));
     } catch (err) {
       setExecution(null);

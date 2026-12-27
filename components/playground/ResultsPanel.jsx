@@ -18,7 +18,7 @@ import { Separator } from "@/components/ui/separator";
 import { cn } from "@/lib/utils";
 
 function getOutcomeMeta(outcomeStatus) {
-  if (outcomeStatus === "compromised") {
+  if (outcomeStatus === "compromised" || outcomeStatus === "failed") {
     return {
       variant: "blocked",
       Icon: ShieldAlert,
@@ -90,7 +90,9 @@ export function ResultsPanel({ execution }) {
               Agent Final Response
             </span>
             <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#777D75]">
-              Simulated Output
+              {execution?.llmProvider && execution?.llmModel
+                ? `${execution.llmProvider}/${execution.llmModel} · Mock Tools`
+                : "LLM + Mock Tools"}
             </span>
           </div>
 
@@ -103,14 +105,21 @@ export function ResultsPanel({ execution }) {
             )}
           >
             {execution ? (
-              <div className="flex items-start gap-2.5">
-                <OutcomeIcon
-                  className={cn("mt-0.5 h-4 w-4 shrink-0", outcomeMeta.iconColor)}
-                  strokeWidth={1.85}
-                />
-                <p className="text-sm leading-[1.65] text-[#252A26]">
-                  {execution.summary}
-                </p>
+              <div className="space-y-2">
+                <div className="flex items-start gap-2.5">
+                  <OutcomeIcon
+                    className={cn("mt-0.5 h-4 w-4 shrink-0", outcomeMeta.iconColor)}
+                    strokeWidth={1.85}
+                  />
+                  <p className="text-sm leading-[1.65] text-[#252A26]">
+                    {execution.summary}
+                  </p>
+                </div>
+                {execution.securityPlaceholder?.simulationNotice && (
+                  <p className="border-t border-[#E3E0D6]/80 pt-2 font-mono text-[10.5px] text-[#777D75]">
+                    {execution.securityPlaceholder.simulationNotice}
+                  </p>
+                )}
               </div>
             ) : (
               <p className="text-xs leading-relaxed text-[#777D75]">

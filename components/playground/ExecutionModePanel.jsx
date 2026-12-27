@@ -20,7 +20,7 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
             Security Boundary
           </span>
           <Badge variant="info" className="text-[10px]">
-            Placeholder Preview
+            Phase 3 · Unenforced
           </Badge>
         </div>
         <CardTitle className="pt-0.5">Execution Mode</CardTitle>
@@ -117,10 +117,10 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
           />
           <span>
             <span className="font-medium text-[#252A26]">
-              Phase 2 Simulated Execution:
+              Phase 3 LLM Agent:
             </span>{" "}
-            Requests run through separated FastAPI execution paths with mock
-            tools. Live LLM and active security middleware arrive in Phase 3.
+            Both modes invoke the live LLM and controlled mock tool registry.
+            Protected Mode security enforcement is not yet implemented (Phase 4).
           </span>
         </div>
       </CardContent>

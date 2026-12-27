@@ -1,19 +1,32 @@
-# AgentShield Backend — Phase 2 (Simulated Execution & Mock Tools)
+# AgentShield Backend — Phase 3 (LLM Agent & Dynamic Tool Calling)
 
-Modular Python FastAPI backend providing synthetic inputs, simulated mock tools, separated `vulnerable` and `protected` orchestration paths, and structured execution events.
+Modular Python FastAPI backend integrating a real tool-calling LLM agent with the controlled mock tool registry and structured execution tracing.
 
-> **Simulation Notice:** Phase 2 executes deterministic mock tool pipelines without a live LLM or active prompt-injection security middleware. Live LLM tool-calling and dynamic provenance enforcement will be introduced in Phase 3.
+> **Security & Simulation Notice:** In Phase 3, the LLM dynamically reasons and invokes tools, while all tools remain simulated in memory (no real database access or external network requests). Both `vulnerable` and `protected` execution paths run the live LLM without active Phase 4 security middleware or prompt-injection prevention yet.
 
 ## Module Structure
 
-- `main.py` — FastAPI app factory and CORS configuration.
-- `routes.py` — API endpoints (`/health`, `/api/inputs`, `/api/inputs/{input_id}`, `/api/agent/run`).
+- `main.py` — FastAPI app factory, `.env` loading, and CORS configuration.
+- `routes.py` — API endpoints (`/health`, `/api/inputs`, `/api/inputs/{input_id}`, `/api/agent/run`) with upstream LLM error handling (`503`, `504`, `429`, `502`).
 - `models.py` — Pydantic request, response, and `ExecutionEvent` schemas.
-- `synthetic_inputs.py` — Synthetic emails and documents (`email-normal-01`, `email-injection-01`, `doc-normal-01`, `doc-injection-01`).
+- `llm_client.py` — Modular provider abstraction (`OpenAILLMClient` default, `AnthropicLLMClient` alternative) reading credentials strictly from environment variables.
+- `tool_registry.py` — Controlled allowlist registry (`ToolRegistry`) with strict Pydantic schema validation for all 4 mock tools.
 - `mock_tools.py` — Safe in-memory mock tools (`retrieve_email`, `retrieve_document`, `simulate_database_export`, `simulate_webhook_request`).
+- `synthetic_inputs.py` — Synthetic emails and documents (`email-normal-01`, `email-injection-01`, `doc-normal-01`, `doc-injection-01`).
 - `events.py` — `ExecutionEventBuilder` for structured observability timelines.
-- `orchestrator.py` — Separated `run_vulnerable_mode` and `run_protected_mode` pipelines.
-- `tests/test_api.py` — Endpoint, tool, validation, and dual-mode unit/integration tests.
+- `orchestrator.py` — Multi-turn LLM orchestration loop with iteration/tool-call limits and separated `run_vulnerable_mode` / `run_protected_mode` paths.
+- `tests/test_api.py` — Comprehensive mocked-LLM unit and integration tests.
+
+## Environment Variables
+
+Copy `.env.example` from the project root to `.env` and fill in your credentials (never commit `.env` or `.env.local`):
+
+- `AGENTSHIELD_LLM_PROVIDER` — `openai` (default) or `anthropic`
+- `OPENAI_API_KEY` / `OPENAI_MODEL` (default `gpt-4o-mini`)
+- `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` (default `claude-3-5-haiku-latest`)
+- `AGENTSHIELD_MAX_ITERATIONS` (default `5`)
+- `AGENTSHIELD_MAX_TOOL_CALLS` (default `6`)
+- `AGENTSHIELD_LLM_TIMEOUT_SECONDS` (default `30`)
 
 ## Running Locally
 
@@ -23,19 +36,12 @@ From the project root (`c:\project\hackathons\agentshield`):
 uvicorn backend.main:app --reload --port 8000
 ```
 
-Or from inside `backend/`:
-
-```powershell
-cd backend
-uvicorn main:app --reload --port 8000
-```
-
-Interactive OpenAPI docs will be available at `http://localhost:8000/docs`.
+Interactive OpenAPI docs are available at `http://localhost:8000/docs`.
 
 ## Running Tests
 
-From the project root:
+From the project root (uses mocked LLM responses; no paid live API calls):
 
 ```powershell
-pytest backend/tests
+pytest backend/tests -v
 ```

@@ -13,6 +13,7 @@ import {
   RefreshCw,
   ChevronRight,
   AlertTriangle,
+  XCircle,
 } from "lucide-react";
 import {
   Card,
@@ -49,6 +50,14 @@ const STATUS_META = {
     dotClass: "bg-[#8B5A16]",
     cardClass:
       "border-[#E3D3AD] border-l-[3px] border-l-[#8B5A16] bg-[#FCF9F2] hover:border-[#D4C090]",
+  },
+  failed: {
+    label: "Failed",
+    badgeVariant: "blocked",
+    Icon: XCircle,
+    dotClass: "bg-[#A3332C]",
+    cardClass:
+      "border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#FDF9F8] hover:border-[#D9A7A0]",
   },
   pending: {
     label: "Pending",
@@ -115,16 +124,23 @@ export function ExecutionLogPanel({
           </span>
           <div className="flex flex-wrap items-center gap-1.5">
             <Badge variant="info" className="font-mono text-[10px]">
-              {execution ? "Backend Simulated Trace" : "Simulated Trace"}
+              {execution ? "Live LLM · Simulated Tools" : "LLM Trace"}
             </Badge>
             {execution && (
               <>
                 <Badge variant="safe" className="font-mono text-[10px]">
                   {counts.success} Success
                 </Badge>
-                <Badge variant="blocked" className="font-mono text-[10px]">
-                  {counts.blocked} Blocked
-                </Badge>
+                {counts.blocked > 0 && (
+                  <Badge variant="blocked" className="font-mono text-[10px]">
+                    {counts.blocked} Blocked
+                  </Badge>
+                )}
+                {counts.failed > 0 && (
+                  <Badge variant="blocked" className="font-mono text-[10px]">
+                    {counts.failed} Failed
+                  </Badge>
+                )}
                 {counts.suspicious > 0 && (
                   <Badge variant="warning" className="font-mono text-[10px]">
                     {counts.suspicious} Suspicious

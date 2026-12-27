@@ -1,4 +1,4 @@
-"""Pydantic request, response, and execution event models for AgentShield Phase 2."""
+"""Pydantic request, response, and execution event models for AgentShield Phase 3."""
 
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -15,6 +15,7 @@ class EventStatus(str, Enum):
     BLOCKED = "blocked"
     PENDING = "pending"
     SUSPICIOUS = "suspicious"
+    FAILED = "failed"
 
 
 class ActorType(str, Enum):
@@ -97,10 +98,15 @@ class AgentRunRequest(BaseModel):
 class AgentRunResponse(BaseModel):
     run_id: str
     is_simulated: bool = True
-    phase: str = "phase-2-simulated-execution"
+    phase: str = "phase-3-llm-agent"
     scenario_label: str
     mode: ExecutionMode
     input_id: str
+    llm_provider: str
+    llm_model: str
+    iterations: int
+    tool_calls_count: int
+    protection_active: bool = False
     outcome_status: str
     outcome_label: str
     summary: str
@@ -114,5 +120,9 @@ class HealthResponse(BaseModel):
     service: str
     phase: str
     simulation_only: bool
+    llm_provider: str
+    llm_model: str
+    llm_configured: bool
+    protection_implemented: bool = False
     available_modes: List[str]
     mock_tools: List[str]
