@@ -51,12 +51,12 @@ def health_check() -> HealthResponse:
     return HealthResponse(
         status="ok",
         service="agentshield-backend",
-        phase="phase-4-prompt-injection-demo",
+        phase="phase-5-security-middleware",
         simulation_only=True,
         llm_provider=llm_cfg["provider"],
         llm_model=llm_cfg["model"],
         llm_configured=llm_cfg["configured"],
-        protection_implemented=False,
+        protection_implemented=True,
         available_modes=[mode.value for mode in ExecutionMode],
         mock_tools=AVAILABLE_MOCK_TOOLS,
     )

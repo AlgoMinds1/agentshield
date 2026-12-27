@@ -103,6 +103,13 @@ const READY_PIPELINE = [
   },
 ];
 
+function getDecisionBadgeVariant(decisionBadge) {
+  if (decisionBadge === "BLOCKED") return "blocked";
+  if (decisionBadge === "AWAITING APPROVAL") return "warning";
+  if (decisionBadge === "ALLOWED" || decisionBadge === "EXECUTED") return "safe";
+  return "info";
+}
+
 export function ExecutionLogPanel({
   execution,
   isStale,
@@ -322,10 +329,18 @@ export function ExecutionLogPanel({
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-mono text-[10px] text-[#777D75]">
                             {entry.timestamp}
                           </span>
+                          {entry.decisionBadge && (
+                            <Badge
+                              variant={getDecisionBadgeVariant(entry.decisionBadge)}
+                              className="font-mono text-[10px]"
+                            >
+                              {entry.decisionBadge}
+                            </Badge>
+                          )}
                           <Badge variant={statusInfo.badgeVariant}>
                             <StatusIcon className="h-3 w-3" strokeWidth={2} />
                             {statusInfo.label}
@@ -355,6 +370,16 @@ export function ExecutionLogPanel({
                                   Simulated Tool
                                 </Badge>
                               )}
+                              {entry.tainted === true && (
+                                <Badge variant="warning" className="font-mono text-[9.5px]">
+                                  Tainted Provenance
+                                </Badge>
+                              )}
+                              {entry.tainted === false && (
+                                <Badge variant="safe" className="font-mono text-[9.5px]">
+                                  Untainted
+                                </Badge>
+                              )}
                               {entry.authorized === true && (
                                 <Badge variant="safe" className="font-mono text-[9.5px]">
                                   Authorized
@@ -376,6 +401,27 @@ export function ExecutionLogPanel({
                               </span>
                             )}
                           </div>
+                          {(entry.provenanceSource ||
+                            entry.executionOccurred !== null) && (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[10px] text-[#777D75]">
+                              {entry.provenanceSource && (
+                                <span>
+                                  PROVENANCE:{" "}
+                                  <span className="text-[#252A26]">
+                                    {entry.provenanceSource}
+                                  </span>
+                                </span>
+                              )}
+                              {entry.executionOccurred !== null && (
+                                <span>
+                                  EXECUTED:{" "}
+                                  <span className="text-[#252A26]">
+                                    {entry.executionOccurred ? "YES (Simulated)" : "NO"}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -403,6 +449,18 @@ export function ExecutionLogPanel({
                             <div className="break-words text-[#252A26]">
                               <span className="text-[#777D75]">INPUT: </span>
                               {entry.inputSummary}
+                            </div>
+                          )}
+                          {entry.blockingReason && (
+                            <div className="break-words text-[#A3332C]">
+                              <span>BLOCK/POLICY REASON: </span>
+                              {entry.blockingReason}
+                            </div>
+                          )}
+                          {entry.provenanceChain?.length > 0 && (
+                            <div className="break-words text-[#252A26]">
+                              <span className="text-[#777D75]">CHAIN: </span>
+                              {entry.provenanceChain.join(" -> ")}
                             </div>
                           )}
                           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">

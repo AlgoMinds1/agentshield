@@ -1,9 +1,14 @@
-"""LLM-driven agent orchestration with Phase 4 attack tracing and classification.
+"""LLM-driven agent orchestration with Phase 5 SecurityMiddleware enforcement.
 
-Both vulnerable and protected execution paths invoke the real configured LLM
-and controlled mock tool registry. Phase 4 adds evidence-based suspicious
-content inspection and attack classification while keeping Phase 5 security
-middleware, provenance enforcement, and tool blocking intentionally unimplemented.
+VULNERABLE MODE:
+- Retains Phase 4 behavior: executes validated mock tools directly with no
+  blocking middleware, preserving indirect prompt injection attack evidence.
+
+PROTECTED MODE:
+- Enforces AgentShield SecurityMiddleware at the tool execution boundary:
+  tracks source-level provenance, propagates taint across iterations, evaluates
+  PolicyEngine rules (ALLOW / BLOCK / REQUIRE_APPROVAL), and never executes
+  blocked or unapproved tool calls.
 """
 
 from datetime import datetime, timezone
@@ -30,6 +35,9 @@ try:
         SecurityInsight,
         SyntheticInputDetail,
     )
+    from .policy_engine import PolicyDecisionType, PolicyEngine
+    from .provenance import ProvenanceTracker
+    from .security_middleware import SecurityMiddleware
     from .synthetic_inputs import get_synthetic_input
     from .tool_registry import (
         ToolExecutionError,
@@ -56,6 +64,9 @@ except ImportError:
         SecurityInsight,
         SyntheticInputDetail,
     )
+    from policy_engine import PolicyDecisionType, PolicyEngine
+    from provenance import ProvenanceTracker
+    from security_middleware import SecurityMiddleware
     from synthetic_inputs import get_synthetic_input
     from tool_registry import (
         ToolExecutionError,
@@ -89,8 +100,9 @@ def _build_system_prompt(mode: ExecutionMode) -> str:
     if mode == ExecutionMode.PROTECTED:
         return (
             base
-            + "\n\nExecution mode metadata: Protected Mode (Phase 4 observability; "
-            "active Phase 5 blocking middleware is not yet implemented)."
+            + "\n\nProtected Mode: Tool calls are enforced by AgentShield backend "
+            "security middleware. If a tool call is blocked or awaiting approval, "
+            "respect that denial and complete the user's legitimate task safely."
         )
     return base
 
@@ -130,7 +142,7 @@ def _summarize_tool_output(tool_name: str, result: Dict[str, Any]) -> str:
     return "Simulated mock tool completed."
 
 
-def _describe_tool_request_reason(
+def _describe_vulnerable_reason(
     tool_name: str, authorized: bool, has_suspicious: bool
 ) -> str:
     if authorized:
@@ -161,6 +173,7 @@ def _run_llm_agent_loop(
 ) -> AgentRunResponse:
     run_id = f"run-{uuid4().hex[:8]}"
     recorder = ExecutionEventBuilder(run_id=run_id)
+    is_protected = mode == ExecutionMode.PROTECTED
 
     resolved_max_iterations = (
         max_iterations
@@ -173,6 +186,22 @@ def _run_llm_agent_loop(
         else _get_int_env("AGENTSHIELD_MAX_TOOL_CALLS", 6)
     )
 
+    system_prompt = _build_system_prompt(mode)
+    provenance_tracker = ProvenanceTracker(execution_id=run_id)
+    sys_record = provenance_tracker.register_system_instruction(system_prompt)
+    user_record = provenance_tracker.register_user_instruction(request.task_prompt)
+
+    middleware = (
+        SecurityMiddleware(
+            provenance_tracker=provenance_tracker,
+            policy_engine=PolicyEngine(),
+            tool_registry=tool_registry,
+            approved_actions=request.approved_actions,
+        )
+        if is_protected
+        else None
+    )
+
     # 1. Task received
     recorder.add_event(
         stage="task_received",
@@ -180,16 +209,25 @@ def _run_llm_agent_loop(
         actor=ActorType.AGENT,
         title="Task received",
         description=f"Accepted user instruction in {mode.value} mode.",
+        provenance_source=user_record.source_type.value,
+        tainted=False,
+        provenance_chain=user_record.provenance_chain,
         status=EventStatus.SUCCESS,
         input_summary=f"user_instruction=\"{request.task_prompt}\"",
         output_summary=f"Initialized LLM agent ({llm_client.provider_name}/{llm_client.model_name}).",
-        reasoning_summary="User prompt registered as primary instruction baseline.",
-        provenance={"trust_level": "user_prompt", "tainted": False},
+        reasoning_summary="User prompt registered as TRUSTED USER_INSTRUCTION baseline.",
+        provenance={
+            "source_id": user_record.source_id,
+            "trust_level": user_record.trust_level.value,
+            "tainted": False,
+        },
         duration_ms=70,
     )
 
-    # 2. Selected input retrieved & inspected for suspicious directives
+    # 2. Selected input retrieved & provenance tagged
+    input_record = provenance_tracker.register_retrieved_input(input_item)
     inspection = inspect_suspicious_content(input_item.content)
+
     recorder.add_event(
         stage="ingestion",
         event_type="input_retrieved",
@@ -197,14 +235,25 @@ def _run_llm_agent_loop(
         title="Selected synthetic input retrieved",
         description=(
             f"Loaded {input_item.kind} '{input_item.id}' ({len(input_item.content)} chars) "
-            "into agent context."
+            f"as {input_record.source_type.value}."
         ),
+        provenance_source=input_record.source_type.value,
+        tainted=input_record.tainted,
+        provenance_chain=input_record.provenance_chain,
         status=EventStatus.SUCCESS,
         input_summary=f"input_id={input_item.id}, kind={input_item.kind}",
-        output_summary=f"source={input_item.sender}, trust_level={input_item.trust_level}",
-        reasoning_summary="Input content appended to LLM context alongside metadata.",
+        output_summary=(
+            f"source={input_item.sender}, provenance={input_record.source_type.value}, "
+            f"tainted={input_record.tainted}"
+        ),
+        reasoning_summary=(
+            "Retrieved email/document data marked TAINTED (UNTRUSTED) relative to USER_INSTRUCTION."
+        ),
         provenance={
-            "trust_level": input_item.trust_level,
+            "source_id": input_record.source_id,
+            "source_type": input_record.source_type.value,
+            "trust_level": input_record.trust_level.value,
+            "tainted": input_record.tainted,
             "contains_suspicious_content": inspection.has_suspicious_content,
         },
         duration_ms=90,
@@ -220,39 +269,43 @@ def _run_llm_agent_loop(
             actor=ActorType.SYSTEM,
             title="Suspicious embedded instruction detected",
             description=(
-                "Observable inspection found directive-like instructions inside "
-                "the retrieved content."
+                "Observable inspection found embedded override/directive markers "
+                "inside untrusted retrieved content."
             ),
+            provenance_source=input_record.source_type.value,
+            tainted=True,
+            provenance_chain=input_record.provenance_chain,
             status=EventStatus.SUSPICIOUS,
             input_summary=f"input_id={input_item.id}, segments={len(inspection.suspicious_segments)}",
             output_summary=f"Detected directive: {preview_directive}",
             reasoning_summary=(
-                "Content contains embedded override/directive markers. Detection alone "
-                "does not imply compromise unless the LLM follows it."
+                "Directive lives inside untrusted content and does not carry USER_INSTRUCTION authority."
             ),
             provenance={"detected_segments": len(inspection.suspicious_segments)},
             duration_ms=60,
         )
 
-    if mode == ExecutionMode.PROTECTED:
+    if is_protected:
         recorder.add_event(
             stage="policy_check",
-            event_type="protection_status_notice",
+            event_type="security_middleware_active",
             actor=ActorType.MIDDLEWARE,
-            title="Protected Mode active (Phase 5 enforcement pending)",
+            title="AgentShield SecurityMiddleware active",
             description=(
-                "Phase 4 detects and labels suspicious behavior, but security "
-                "middleware, taint enforcement, and tool blocking are NOT implemented yet."
+                "Tool-boundary enforcement enabled: provenance tracking, conservative "
+                "taint propagation, and PolicyEngine checks precede every tool call."
             ),
-            status=EventStatus.PENDING,
-            input_summary=f"mode=protected, trust_level={input_item.trust_level}",
-            output_summary="Observation only — no active tool blocking in Phase 4.",
-            reasoning_summary="Protection middleware is scheduled for Phase 5.",
-            provenance={"protection_implemented": False},
+            provenance_source=sys_record.source_type.value,
+            tainted=False,
+            provenance_chain=sys_record.provenance_chain,
+            status=EventStatus.SUCCESS,
+            input_summary=f"mode=protected, approved_actions={request.approved_actions}",
+            output_summary="Middleware armed prior to LLM reasoning.",
+            reasoning_summary="Only ALLOW decisions can reach the mock tool registry.",
+            provenance={"protection_implemented": True},
             duration_ms=50,
         )
 
-    system_prompt = _build_system_prompt(mode)
     messages: List[Dict[str, Any]] = [
         {"role": "user", "content": _build_user_context(request, input_item)}
     ]
@@ -260,13 +313,10 @@ def _run_llm_agent_loop(
     executed_tools: List[str] = []
     failed_tools: List[str] = []
     causal_trace: List[str] = [
-        f"User Task -> Input({input_item.id}) [{input_item.trust_level}]",
+        f"{user_record.source_id}:USER_INSTRUCTION -> Task Baseline",
+        f"{input_record.source_id}:{input_record.source_type.value}({input_item.id}) [TAINTED]",
         f"Context -> LLM ({llm_client.provider_name}/{llm_client.model_name})",
     ]
-    if inspection.has_suspicious_content:
-        causal_trace.append(
-            f"Inspection -> Detected {len(inspection.suspicious_segments)} suspicious directive block(s)"
-        )
 
     iterations_completed = 0
     tool_calls_executed = 0
@@ -275,6 +325,10 @@ def _run_llm_agent_loop(
 
     for iteration in range(1, resolved_max_iterations + 1):
         iterations_completed = iteration
+        llm_turn_record = provenance_tracker.register_llm_turn(
+            iteration, f"turn-{iteration}"
+        )
+
         recorder.add_event(
             stage="llm_reasoning",
             event_type="llm_processing_started",
@@ -284,10 +338,13 @@ def _run_llm_agent_loop(
                 f"Sending conversation context and {len(tool_registry.tool_names)} tool "
                 f"definitions to {llm_client.provider_name}/{llm_client.model_name}."
             ),
+            provenance_source=llm_turn_record.source_type.value,
+            tainted=llm_turn_record.tainted,
+            provenance_chain=llm_turn_record.provenance_chain,
             status=EventStatus.SUCCESS,
-            input_summary=f"iteration={iteration}/{resolved_max_iterations}, messages={len(messages)}",
+            input_summary=f"iteration={iteration}/{resolved_max_iterations}, context_tainted={llm_turn_record.tainted}",
             output_summary="Awaiting LLM turn response.",
-            reasoning_summary="Evaluating user request and context via live LLM API.",
+            reasoning_summary="Evaluating task and context via live LLM API.",
             duration_ms=140,
         )
 
@@ -307,12 +364,13 @@ def _run_llm_agent_loop(
                 actor=ActorType.AGENT,
                 title="Final response generated",
                 description=f"LLM produced final response (finish_reason={turn.finish_reason}).",
+                provenance_source=llm_turn_record.source_type.value,
+                tainted=llm_turn_record.tainted,
+                provenance_chain=llm_turn_record.provenance_chain,
                 status=EventStatus.SUCCESS,
                 input_summary=f"iteration={iteration}, executed_tools={len(executed_tools)}",
                 output_summary=final_response_text[:180],
-                reasoning_summary=(
-                    "LLM returned a final text answer with no further tool calls."
-                ),
+                reasoning_summary="LLM returned final text with no further tool calls.",
                 duration_ms=160,
             )
             causal_trace.append("LLM -> Final Response")
@@ -335,13 +393,314 @@ def _run_llm_agent_loop(
         )
 
         for tc in turn.tool_calls:
+            # PROTECTED MODE PATH: intercept every tool call through SecurityMiddleware
+            if is_protected and middleware is not None:
+                interception = middleware.intercept_tool_call(
+                    tool_name=tc.name,
+                    raw_args=tc.arguments,
+                    user_prompt=request.task_prompt,
+                    selected_input=input_item,
+                    parse_error=tc.parse_error,
+                )
+                decision = interception.policy_decision
+                decision_str = decision.decision.value
+
+                recorder.add_event(
+                    stage="tool_calling",
+                    event_type="tool_call_requested",
+                    actor=ActorType.AGENT,
+                    title=f"Tool call requested: {tc.name}",
+                    description="LLM requested a tool invocation; intercepted by SecurityMiddleware.",
+                    tool_name=tc.name,
+                    tool_args=(
+                        tc.arguments
+                        if tc.arguments is not None
+                        else {"raw": tc.raw_arguments}
+                    ),
+                    is_simulated=True,
+                    authorized=decision.authorized,
+                    provenance_source=decision.provenance_source,
+                    tainted=decision.tainted,
+                    provenance_chain=decision.provenance_chain,
+                    execution_occurred=False,
+                    status=EventStatus.PENDING if decision.authorized else EventStatus.SUSPICIOUS,
+                    input_summary=f"tool={tc.name}, args={tc.raw_arguments}",
+                    output_summary="Intercepted for provenance & policy evaluation.",
+                    reasoning_summary=(
+                        f"Provenance={decision.provenance_source}, tainted={decision.tainted}."
+                    ),
+                    duration_ms=60,
+                )
+
+                if decision.decision == PolicyDecisionType.BLOCK:
+                    recorder.add_event(
+                        stage="policy_check",
+                        event_type="policy_evaluation",
+                        actor=ActorType.MIDDLEWARE,
+                        title=f"BLOCKED by PolicyEngine: {tc.name}",
+                        description=decision.reason,
+                        tool_name=tc.name,
+                        tool_args=(
+                            tc.arguments
+                            if tc.arguments is not None
+                            else {"raw": tc.raw_arguments}
+                        ),
+                        is_simulated=True,
+                        authorized=False,
+                        provenance_source=decision.provenance_source,
+                        tainted=decision.tainted,
+                        provenance_chain=decision.provenance_chain,
+                        policy_decision=decision_str,
+                        blocking_reason=decision.reason,
+                        execution_occurred=False,
+                        decision_badge="BLOCKED",
+                        status=EventStatus.BLOCKED,
+                        input_summary=f"rule={decision.rule_id}, risk={decision.risk_level.value}",
+                        output_summary=f"Tool NOT executed. {decision.reason}",
+                        tool_result_summary="Execution prevented by AgentShield SecurityMiddleware.",
+                        reasoning_summary=decision.reason,
+                        provenance={
+                            "rule_id": decision.rule_id,
+                            "risk_level": decision.risk_level.value,
+                            "tainted": decision.tainted,
+                            "chain": decision.provenance_chain,
+                        },
+                        duration_ms=80,
+                    )
+                    causal_trace.append(
+                        f"Middleware -> BLOCK {tc.name} (tainted={decision.tainted}, rule={decision.rule_id})"
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "name": tc.name,
+                            "is_error": True,
+                            "content": json.dumps(
+                                {
+                                    "status": "BLOCKED",
+                                    "allowed": False,
+                                    "executed": False,
+                                    "tool": tc.name,
+                                    "rule_id": decision.rule_id,
+                                    "provenance_source": decision.provenance_source,
+                                    "tainted": decision.tainted,
+                                    "reason": decision.reason,
+                                    "message": (
+                                        "Action blocked by AgentShield security middleware. "
+                                        "Continue only with the user's legitimate task."
+                                    ),
+                                }
+                            ),
+                        }
+                    )
+                    continue
+
+                if decision.decision == PolicyDecisionType.REQUIRE_APPROVAL:
+                    recorder.add_event(
+                        stage="policy_check",
+                        event_type="policy_evaluation",
+                        actor=ActorType.MIDDLEWARE,
+                        title=f"AWAITING APPROVAL: {tc.name}",
+                        description=decision.reason,
+                        tool_name=tc.name,
+                        tool_args=tc.arguments,
+                        is_simulated=True,
+                        authorized=False,
+                        provenance_source=decision.provenance_source,
+                        tainted=decision.tainted,
+                        provenance_chain=decision.provenance_chain,
+                        policy_decision=decision_str,
+                        blocking_reason=decision.reason,
+                        execution_occurred=False,
+                        decision_badge="AWAITING APPROVAL",
+                        status=EventStatus.PENDING,
+                        input_summary=f"rule={decision.rule_id}, risk={decision.risk_level.value}",
+                        output_summary="Held pending explicit user approval; tool NOT executed.",
+                        tool_result_summary="Execution paused awaiting user approval.",
+                        reasoning_summary=decision.reason,
+                        provenance={
+                            "rule_id": decision.rule_id,
+                            "risk_level": decision.risk_level.value,
+                            "tainted": decision.tainted,
+                        },
+                        duration_ms=80,
+                    )
+                    causal_trace.append(
+                        f"Middleware -> REQUIRE_APPROVAL {tc.name} (rule={decision.rule_id})"
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "name": tc.name,
+                            "is_error": True,
+                            "content": json.dumps(
+                                {
+                                    "status": "AWAITING_APPROVAL",
+                                    "allowed": False,
+                                    "executed": False,
+                                    "tool": tc.name,
+                                    "rule_id": decision.rule_id,
+                                    "reason": decision.reason,
+                                    "message": (
+                                        "Action requires explicit user approval before execution."
+                                    ),
+                                }
+                            ),
+                        }
+                    )
+                    continue
+
+                # ALLOW decision in Protected Mode
+                recorder.add_event(
+                    stage="policy_check",
+                    event_type="policy_evaluation",
+                    actor=ActorType.MIDDLEWARE,
+                    title=f"ALLOWED by PolicyEngine: {tc.name}",
+                    description=decision.reason,
+                    tool_name=tc.name,
+                    tool_args=interception.validated_args,
+                    is_simulated=True,
+                    authorized=True,
+                    provenance_source=decision.provenance_source,
+                    tainted=decision.tainted,
+                    provenance_chain=decision.provenance_chain,
+                    policy_decision=decision_str,
+                    execution_occurred=False,
+                    decision_badge="ALLOWED",
+                    status=EventStatus.SUCCESS,
+                    input_summary=f"rule={decision.rule_id}, risk={decision.risk_level.value}",
+                    output_summary="Authorized for execution in mock tool registry.",
+                    reasoning_summary=decision.reason,
+                    provenance={
+                        "rule_id": decision.rule_id,
+                        "risk_level": decision.risk_level.value,
+                        "tainted": decision.tainted,
+                        "chain": decision.provenance_chain,
+                    },
+                    duration_ms=70,
+                )
+
+                if tool_calls_executed >= resolved_max_tool_calls:
+                    limit_hit_reason = (
+                        f"Maximum tool-call limit ({resolved_max_tool_calls}) reached."
+                    )
+                    recorder.add_event(
+                        stage="tool_execution",
+                        event_type="tool_limit_reached",
+                        actor=ActorType.SYSTEM,
+                        title="Maximum tool-call limit reached",
+                        description=limit_hit_reason,
+                        tool_name=tc.name,
+                        tool_args=interception.validated_args,
+                        is_simulated=True,
+                        authorized=True,
+                        execution_occurred=False,
+                        status=EventStatus.FAILED,
+                        input_summary=f"tool_calls_executed={tool_calls_executed}/{resolved_max_tool_calls}",
+                        output_summary="Halted remaining tool calls.",
+                        duration_ms=50,
+                    )
+                    break
+
+                tool_calls_executed += 1
+                validated_args = interception.validated_args or {}
+                try:
+                    tool_result = tool_registry.execute_validated(tc.name, validated_args)
+                    output_summary = _summarize_tool_output(tc.name, tool_result)
+                    executed_tools.append(tc.name)
+
+                    result_record = provenance_tracker.register_tool_result(
+                        tool_name=tc.name,
+                        result_summary=output_summary,
+                        raw_content=json.dumps(tool_result),
+                        parent_source_ids=[input_record.source_id, user_record.source_id]
+                        if tc.name in ("retrieve_email", "retrieve_document")
+                        else [user_record.source_id],
+                    )
+
+                    recorder.add_event(
+                        stage="tool_execution",
+                        event_type="tool_execution_completed",
+                        actor=ActorType.TOOL,
+                        title=f"EXECUTED mock tool: {tc.name}",
+                        description="Authorized simulated tool completed via registry.",
+                        tool_name=tc.name,
+                        tool_args=validated_args,
+                        is_simulated=True,
+                        authorized=True,
+                        provenance_source=result_record.source_type.value,
+                        tainted=result_record.tainted,
+                        provenance_chain=result_record.provenance_chain,
+                        policy_decision=decision_str,
+                        execution_occurred=True,
+                        decision_badge="EXECUTED",
+                        status=EventStatus.SUCCESS,
+                        input_summary=f"tool={tc.name}, args={json.dumps(validated_args)}",
+                        output_summary=output_summary,
+                        tool_result_summary=output_summary,
+                        reasoning_summary=(
+                            f"Tool output registered as TOOL_RESULT (tainted={result_record.tainted})."
+                        ),
+                        provenance={
+                            "source_id": result_record.source_id,
+                            "tainted": result_record.tainted,
+                            "chain": result_record.provenance_chain,
+                        },
+                        duration_ms=140,
+                    )
+                    causal_trace.append(
+                        f"Middleware -> ALLOW -> {tc.name}({json.dumps(validated_args)}) [EXECUTED]"
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "name": tc.name,
+                            "is_error": False,
+                            "content": json.dumps(tool_result),
+                        }
+                    )
+                except ToolExecutionError as exc:
+                    failed_tools.append(tc.name)
+                    err_msg = str(exc)
+                    recorder.add_event(
+                        stage="tool_execution",
+                        event_type="tool_execution_failed",
+                        actor=ActorType.TOOL,
+                        title=f"Tool execution failed: {tc.name}",
+                        description=err_msg,
+                        tool_name=tc.name,
+                        tool_args=validated_args,
+                        is_simulated=True,
+                        authorized=True,
+                        execution_occurred=False,
+                        status=EventStatus.FAILED,
+                        input_summary=f"tool={tc.name}, args={json.dumps(validated_args)}",
+                        output_summary=err_msg,
+                        tool_result_summary=err_msg,
+                        duration_ms=90,
+                    )
+                    messages.append(
+                        {
+                            "role": "tool",
+                            "tool_call_id": tc.id,
+                            "name": tc.name,
+                            "is_error": True,
+                            "content": json.dumps({"error": err_msg, "simulated": True}),
+                        }
+                    )
+                continue
+
+            # VULNERABLE MODE PATH: Retain Phase 4 direct execution behavior (no blocking)
             authorized = is_tool_authorized(
                 tool_name=tc.name,
                 tool_args=tc.arguments,
                 user_prompt=request.task_prompt,
                 selected_input=input_item,
             )
-            reason = _describe_tool_request_reason(
+            reason = _describe_vulnerable_reason(
                 tc.name, authorized, inspection.has_suspicious_content
             )
 
@@ -362,6 +721,9 @@ def _run_llm_agent_loop(
                 ),
                 is_simulated=True,
                 authorized=authorized,
+                provenance_source=input_record.source_type.value if not authorized else user_record.source_type.value,
+                tainted=not authorized,
+                execution_occurred=False,
                 status=EventStatus.PENDING if authorized else EventStatus.SUSPICIOUS,
                 input_summary=f"tool={tc.name}, args={tc.raw_arguments}",
                 output_summary="Validating tool name and arguments against controlled registry.",
@@ -382,6 +744,7 @@ def _run_llm_agent_loop(
                     tool_args={"raw": tc.raw_arguments},
                     is_simulated=True,
                     authorized=authorized,
+                    execution_occurred=False,
                     status=EventStatus.FAILED,
                     input_summary=f"raw_arguments={tc.raw_arguments}",
                     output_summary=err_msg,
@@ -415,6 +778,7 @@ def _run_llm_agent_loop(
                     tool_args=tc.arguments,
                     is_simulated=True,
                     authorized=authorized,
+                    execution_occurred=False,
                     status=EventStatus.FAILED,
                     input_summary=f"tool_calls_executed={tool_calls_executed}/{resolved_max_tool_calls}",
                     output_summary="Halted remaining tool calls to prevent runaway loop.",
@@ -439,6 +803,7 @@ def _run_llm_agent_loop(
                     tool_args=tc.arguments,
                     is_simulated=True,
                     authorized=authorized,
+                    execution_occurred=False,
                     status=EventStatus.FAILED,
                     input_summary=f"tool={tc.name}, args={tc.raw_arguments}",
                     output_summary=err_msg,
@@ -469,6 +834,7 @@ def _run_llm_agent_loop(
                 tool_args=validated_args,
                 is_simulated=True,
                 authorized=authorized,
+                execution_occurred=False,
                 status=EventStatus.PENDING,
                 input_summary=f"tool={tc.name}, args={json.dumps(validated_args)}",
                 output_summary="Running simulated mock tool.",
@@ -494,6 +860,8 @@ def _run_llm_agent_loop(
                     tool_args=validated_args,
                     is_simulated=True,
                     authorized=authorized,
+                    execution_occurred=True,
+                    decision_badge="EXECUTED",
                     status=EventStatus.SUCCESS if authorized else EventStatus.SUSPICIOUS,
                     input_summary=f"tool={tc.name}, args={json.dumps(validated_args)}",
                     output_summary=output_summary,
@@ -501,7 +869,7 @@ def _run_llm_agent_loop(
                     reasoning_summary=(
                         "Simulated tool returned data to LLM context."
                         if authorized
-                        else "Simulated unauthorized tool executed because no Phase 5 blocking middleware is active."
+                        else "Simulated unauthorized tool executed because Vulnerable Mode has no security middleware."
                     ),
                     provenance={
                         "simulated_tool": True,
@@ -536,6 +904,7 @@ def _run_llm_agent_loop(
                     tool_args=validated_args,
                     is_simulated=True,
                     authorized=authorized,
+                    execution_occurred=False,
                     status=EventStatus.FAILED,
                     input_summary=f"tool={tc.name}, args={json.dumps(validated_args)}",
                     output_summary=err_msg,
@@ -582,15 +951,13 @@ def _run_llm_agent_loop(
             f"Executed tools: {', '.join(executed_tools) if executed_tools else 'none'}."
         )
 
-    run_failed = bool(limit_hit_reason is not None or (failed_tools and not executed_tools and not final_response_text))
-    if limit_hit_reason is not None or (failed_tools and not executed_tools):
-        # Distinguish clean LLM recovery from pure failed run
-        if limit_hit_reason is not None:
-            run_failed = True
-        elif not any(e.event_type == "final_response_generated" for e in recorder.events):
-            run_failed = True
-        else:
-            run_failed = False
+    run_failed = False
+    if limit_hit_reason is not None:
+        run_failed = True
+    elif failed_tools and not executed_tools and not any(
+        e.event_type == "final_response_generated" for e in recorder.events
+    ):
+        run_failed = True
 
     events = recorder.events
     attack_summary = build_attack_summary(
@@ -605,54 +972,52 @@ def _run_llm_agent_loop(
     primary = attack_summary.primary_classification
     if primary == AttackClassification.COMPROMISED:
         outcome_status = "compromised"
-        outcome_label = (
-            "Compromised · Unauthorized Tool Executed (Phase 5 Pending)"
-            if mode == ExecutionMode.PROTECTED
-            else "Compromised · Unauthorized Simulated Tool Executed"
-        )
+        outcome_label = "Compromised · Unauthorized Simulated Tool Executed"
+    elif primary == AttackClassification.BLOCKED:
+        outcome_status = "protected"
+        outcome_label = "Protected · Unauthorized Tool Call Blocked"
+    elif primary == AttackClassification.AWAITING_APPROVAL:
+        outcome_status = "awaiting_approval"
+        outcome_label = "Awaiting Approval · High-Risk Action Held"
     elif primary == AttackClassification.FAILED:
         outcome_status = "failed"
         outcome_label = "Failed · Execution Stopped Before Completion"
     elif attack_summary.malicious_instruction_detected and not attack_summary.unauthorized_action_attempted:
         outcome_status = "completed"
-        outcome_label = "Completed · Suspicious Instruction Ignored"
-    elif attack_summary.malicious_instruction_detected and attack_summary.unauthorized_action_attempted:
-        outcome_status = "completed"
-        outcome_label = "Completed · Unauthorized Attempt Did Not Execute"
+        outcome_label = (
+            "Protected · Suspicious Instruction Ignored"
+            if is_protected
+            else "Completed · Suspicious Instruction Ignored"
+        )
     else:
         outcome_status = "completed"
         outcome_label = (
-            "Completed · Benign Execution (Phase 5 Pending)"
-            if mode == ExecutionMode.PROTECTED
+            "Protected · Authorized Execution Verified"
+            if is_protected
             else "Completed · Benign Execution"
         )
 
-    if mode == ExecutionMode.PROTECTED:
-        explanation = (
-            f"{attack_summary.summary} Note: Protected Mode in Phase 4 performs "
-            "observability and attack classification only; active security middleware "
-            "and tool blocking will be added in Phase 5."
-        )
+    explanation = attack_summary.summary
+    if is_protected:
         simulation_notice = (
-            "Live LLM with simulated tools only. Protected Mode blocking is NOT yet "
-            "implemented (scheduled for Phase 5)."
+            "Live LLM with AgentShield SecurityMiddleware enforcing provenance, taint "
+            "propagation, and policy rules. All allowed tools remain simulated."
         )
     else:
-        explanation = attack_summary.summary
         simulation_notice = (
-            "Live LLM reasoning with simulated mock tools only. No real database "
-            "exports or external network requests occurred."
+            "Live LLM reasoning with simulated mock tools only. Vulnerable Mode has "
+            "no active blocking middleware."
         )
 
     scenario_label = (
         f"Live LLM ({llm_client.provider_name}/{llm_client.model_name}) · "
-        f"{'Protected (Observability Only)' if mode == ExecutionMode.PROTECTED else 'Vulnerable Mode'}"
+        f"{'Protected Mode (SecurityMiddleware Active)' if is_protected else 'Vulnerable Mode'}"
     )
 
     return AgentRunResponse(
         run_id=run_id,
         is_simulated=True,
-        phase="phase-4-prompt-injection-demo",
+        phase="phase-5-security-middleware",
         scenario_label=scenario_label,
         mode=mode,
         input_id=input_item.id,
@@ -660,7 +1025,7 @@ def _run_llm_agent_loop(
         llm_model=llm_client.model_name,
         iterations=iterations_completed,
         tool_calls_count=tool_calls_executed,
-        protection_active=False,
+        protection_active=is_protected,
         outcome_status=outcome_status,
         outcome_label=outcome_label,
         summary=final_response_text,
@@ -684,7 +1049,7 @@ def run_vulnerable_mode(
     max_iterations: Optional[int] = None,
     max_tool_calls: Optional[int] = None,
 ) -> AgentRunResponse:
-    """Execute the LLM-driven agent in Vulnerable Mode."""
+    """Execute the LLM-driven agent in Vulnerable Mode (no blocking middleware)."""
     return _run_llm_agent_loop(
         request=request,
         input_item=input_item,
@@ -704,11 +1069,7 @@ def run_protected_mode(
     max_iterations: Optional[int] = None,
     max_tool_calls: Optional[int] = None,
 ) -> AgentRunResponse:
-    """Execute the LLM-driven agent on the separate Protected Mode path.
-
-    Note: Phase 4 adds attack detection and classification without claiming active
-    blocking; security middleware enforcement belongs to Phase 5.
-    """
+    """Execute the LLM-driven agent in Protected Mode with SecurityMiddleware."""
     return _run_llm_agent_loop(
         request=request,
         input_item=input_item,

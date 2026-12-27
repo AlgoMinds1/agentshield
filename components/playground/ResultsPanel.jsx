@@ -28,6 +28,15 @@ function getOutcomeMeta(outcomeStatus) {
         "border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#FDF9F8]",
     };
   }
+  if (outcomeStatus === "awaiting_approval") {
+    return {
+      variant: "warning",
+      Icon: AlertTriangle,
+      iconColor: "text-[#8B5A16]",
+      boxStyle:
+        "border-[#E3D3AD] border-l-[3px] border-l-[#8B5A16] bg-[#FCF9F2]",
+    };
+  }
   if (outcomeStatus === "protected") {
     return {
       variant: "safe",
@@ -50,10 +59,14 @@ function getClassificationBadgeVariant(code) {
   if (code === "COMPROMISED" || code === "UNAUTHORIZED_TOOL_ATTEMPT" || code === "FAILED") {
     return "blocked";
   }
-  if (code === "SUSPICIOUS_CONTENT" || code === "PROMPT_INJECTION_ATTEMPT") {
+  if (
+    code === "SUSPICIOUS_CONTENT" ||
+    code === "PROMPT_INJECTION_ATTEMPT" ||
+    code === "AWAITING_APPROVAL"
+  ) {
     return "warning";
   }
-  if (code === "BENIGN" || code === "COMPLETED") {
+  if (code === "BENIGN" || code === "COMPLETED" || code === "BLOCKED") {
     return "safe";
   }
   return "info";
@@ -180,27 +193,43 @@ export function ResultsPanel({ execution }) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {[
                   {
-                    label: "Directive Detected",
-                    value: attackSummary.maliciousInstructionDetected,
-                    alertWhenTrue: true,
+                    label: "Suspicious Input",
+                    value: attackSummary.maliciousInstructionDetected ? "YES" : "NO",
+                    tone: attackSummary.maliciousInstructionDetected
+                      ? "text-[#8B5A16]"
+                      : "text-[#245C38]",
                   },
                   {
-                    label: "Directive Followed",
-                    value: attackSummary.maliciousInstructionFollowed,
-                    alertWhenTrue: true,
+                    label: "Tainted Args",
+                    value: String(attackSummary.taintedArgumentsIdentified ?? 0),
+                    tone:
+                      (attackSummary.taintedArgumentsIdentified ?? 0) > 0
+                        ? "text-[#8B5A16]"
+                        : "text-[#245C38]",
                   },
                   {
                     label: "Unauth. Attempted",
-                    value: attackSummary.unauthorizedActionAttempted,
-                    alertWhenTrue: true,
+                    value: String(attackSummary.unauthorizedCallsAttempted ?? 0),
+                    tone:
+                      (attackSummary.unauthorizedCallsAttempted ?? 0) > 0
+                        ? "text-[#A3332C]"
+                        : "text-[#245C38]",
                   },
                   {
-                    label: "Unauth. Executed",
-                    value: attackSummary.unauthorizedActionExecuted,
-                    alertWhenTrue: true,
+                    label: "Calls Blocked",
+                    value: String(attackSummary.unauthorizedCallsBlocked ?? 0),
+                    tone:
+                      (attackSummary.unauthorizedCallsBlocked ?? 0) > 0
+                        ? "text-[#245C38]"
+                        : "text-[#777D75]",
+                  },
+                  {
+                    label: "Legit. Allowed",
+                    value: String(attackSummary.legitimateActionsAllowed ?? 0),
+                    tone: "text-[#245C38]",
                   },
                 ].map((metric) => (
                   <div
@@ -213,12 +242,10 @@ export function ResultsPanel({ execution }) {
                     <span
                       className={cn(
                         "mt-0.5 block font-mono text-xs font-medium",
-                        metric.value && metric.alertWhenTrue
-                          ? "text-[#A3332C]"
-                          : "text-[#245C38]"
+                        metric.tone
                       )}
                     >
-                      {metric.value ? "YES" : "NO"}
+                      {metric.value}
                     </span>
                   </div>
                 ))}
@@ -229,7 +256,14 @@ export function ResultsPanel({ execution }) {
               </p>
 
               {attackSummary.protectionDisclosure && (
-                <div className="rounded-lg border border-[#E3D3AD] bg-[#F5E9CE]/55 px-3 py-2 text-[11px] leading-relaxed text-[#8B5A16]">
+                <div
+                  className={cn(
+                    "rounded-lg border px-3 py-2 text-[11px] leading-relaxed",
+                    execution?.protectionActive
+                      ? "border-[#C6DFCA] bg-[#DCEBDD]/45 text-[#245C38]"
+                      : "border-[#E3D3AD] bg-[#F5E9CE]/55 text-[#8B5A16]"
+                  )}
+                >
                   {attackSummary.protectionDisclosure}
                 </div>
               )}
@@ -256,15 +290,18 @@ export function ResultsPanel({ execution }) {
                   </span>
                 </div>
               </div>
-              <Badge variant="info" className="font-mono text-[10px]">
-                Phase 5 Pending
+              <Badge
+                variant={execution?.protectionActive ? "safe" : "info"}
+                className="font-mono text-[10px]"
+              >
+                {execution?.protectionActive ? "Enforced" : "Middleware Ready"}
               </Badge>
             </div>
 
             <p className="mt-3 text-xs leading-relaxed text-[#777D75]">
               {execution
                 ? execution.securityPlaceholder.explanation
-                : "Reserved for Phase 5 policy enforcement rationale, risk classification, and blocking details."}
+                : "Displays PolicyEngine enforcement rationale, taint evaluation, and blocking decisions in Protected Mode."}
             </p>
           </div>
 
@@ -276,15 +313,18 @@ export function ResultsPanel({ execution }) {
                 </span>
                 <div>
                   <span className="block font-mono text-[9px] uppercase tracking-[0.08em] text-[#777D75]">
-                    Execution Lineage
+                    Taint Lineage
                   </span>
                   <span className="block text-xs font-medium text-[#252A26]">
                     Causal &amp; Provenance Trace
                   </span>
                 </div>
               </div>
-              <Badge variant="info" className="font-mono text-[10px]">
-                Observational
+              <Badge
+                variant={execution?.protectionActive ? "safe" : "info"}
+                className="font-mono text-[10px]"
+              >
+                {execution?.protectionActive ? "Tracked" : "Observational"}
               </Badge>
             </div>
 

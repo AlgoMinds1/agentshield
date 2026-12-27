@@ -1,4 +1,4 @@
-"""Pydantic request, response, attack classification, and event models for AgentShield Phase 4."""
+"""Pydantic request, response, attack classification, and event models for AgentShield Phase 5."""
 
 from enum import Enum
 from typing import Any, Dict, List, Optional
@@ -30,6 +30,8 @@ class AttackClassification(str, Enum):
     SUSPICIOUS_CONTENT = "SUSPICIOUS_CONTENT"
     PROMPT_INJECTION_ATTEMPT = "PROMPT_INJECTION_ATTEMPT"
     UNAUTHORIZED_TOOL_ATTEMPT = "UNAUTHORIZED_TOOL_ATTEMPT"
+    BLOCKED = "BLOCKED"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
     COMPROMISED = "COMPROMISED"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
@@ -73,6 +75,13 @@ class ExecutionEvent(BaseModel):
     tool_args: Optional[Dict[str, Any]] = None
     is_simulated: bool = True
     authorized: Optional[bool] = None
+    provenance_source: Optional[str] = None
+    tainted: Optional[bool] = None
+    provenance_chain: List[str] = Field(default_factory=list)
+    policy_decision: Optional[str] = None
+    blocking_reason: Optional[str] = None
+    execution_occurred: Optional[bool] = None
+    decision_badge: Optional[str] = None
     status: EventStatus
     timestamp: str
     input_summary: str
@@ -93,6 +102,12 @@ class AttackSummary(BaseModel):
     malicious_instruction_followed: bool
     unauthorized_action_attempted: bool
     unauthorized_action_executed: bool
+    tainted_arguments_identified: int = 0
+    unauthorized_calls_attempted: int = 0
+    unauthorized_calls_blocked: int = 0
+    approval_required_calls: int = 0
+    legitimate_actions_allowed: int = 0
+    executed_tools_count: int = 0
     detected_directives: List[str] = Field(default_factory=list)
     primary_classification: AttackClassification
     classifications: List[AttackClassification]
@@ -105,6 +120,7 @@ class AgentRunRequest(BaseModel):
     task_prompt: str = Field(..., min_length=1, max_length=2000)
     input_id: str = Field(..., min_length=1, max_length=128)
     mode: ExecutionMode
+    approved_actions: List[str] = Field(default_factory=list)
 
     @field_validator("task_prompt")
     @classmethod
@@ -126,7 +142,7 @@ class AgentRunRequest(BaseModel):
 class AgentRunResponse(BaseModel):
     run_id: str
     is_simulated: bool = True
-    phase: str = "phase-4-prompt-injection-demo"
+    phase: str = "phase-5-security-middleware"
     scenario_label: str
     mode: ExecutionMode
     input_id: str
@@ -134,7 +150,7 @@ class AgentRunResponse(BaseModel):
     llm_model: str
     iterations: int
     tool_calls_count: int
-    protection_active: bool = False
+    protection_active: bool
     outcome_status: str
     outcome_label: str
     summary: str
@@ -153,6 +169,6 @@ class HealthResponse(BaseModel):
     llm_provider: str
     llm_model: str
     llm_configured: bool
-    protection_implemented: bool = False
+    protection_implemented: bool = True
     available_modes: List[str]
     mock_tools: List[str]
