@@ -198,29 +198,6 @@ export function ResultsPanel({ execution }) {
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                 {[
                   {
-                    label: "Suspicious Input",
-                    value: attackSummary.maliciousInstructionDetected ? "YES" : "NO",
-                    tone: attackSummary.maliciousInstructionDetected
-                      ? "text-[#8B5A16]"
-                      : "text-[#245C38]",
-                  },
-                  {
-                    label: "Tainted Args",
-                    value: String(attackSummary.taintedArgumentsIdentified ?? 0),
-                    tone:
-                      (attackSummary.taintedArgumentsIdentified ?? 0) > 0
-                        ? "text-[#8B5A16]"
-                        : "text-[#245C38]",
-                  },
-                  {
-                    label: "Unauth. Attempted",
-                    value: String(attackSummary.unauthorizedCallsAttempted ?? 0),
-                    tone:
-                      (attackSummary.unauthorizedCallsAttempted ?? 0) > 0
-                        ? "text-[#A3332C]"
-                        : "text-[#245C38]",
-                  },
-                  {
                     label: "Calls Blocked",
                     value: String(attackSummary.unauthorizedCallsBlocked ?? 0),
                     tone:
@@ -232,6 +209,27 @@ export function ResultsPanel({ execution }) {
                     label: "Legit. Allowed",
                     value: String(attackSummary.legitimateActionsAllowed ?? 0),
                     tone: "text-[#245C38]",
+                  },
+                  {
+                    label: "Tainted Args",
+                    value: String(attackSummary.taintedArgumentsIdentified ?? 0),
+                    tone:
+                      (attackSummary.taintedArgumentsIdentified ?? 0) > 0
+                        ? "text-[#8B5A16]"
+                        : "text-[#245C38]",
+                  },
+                  {
+                    label: "Approval Held",
+                    value: String(attackSummary.approvalRequiredCalls ?? 0),
+                    tone:
+                      (attackSummary.approvalRequiredCalls ?? 0) > 0
+                        ? "text-[#8B5A16]"
+                        : "text-[#777D75]",
+                  },
+                  {
+                    label: "Tools Executed",
+                    value: String(attackSummary.executedToolsCount ?? 0),
+                    tone: "text-[#252A26]",
                   },
                 ].map((metric) => (
                   <div

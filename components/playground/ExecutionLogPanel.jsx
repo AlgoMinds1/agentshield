@@ -425,6 +425,55 @@ export function ExecutionLogPanel({
                         </div>
                       )}
 
+                      {entry.provenance?.causal_trace && (
+                        <div className="mt-2 space-y-1.5 rounded-lg border border-[#E3E0D6] bg-[#FAF9F5] p-2.5 font-mono text-[10px] text-[#252A26]">
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            <span>
+                              <span className="text-[#777D75]">RULE: </span>
+                              {entry.provenance.causal_trace.rule_id}
+                            </span>
+                            <span>
+                              <span className="text-[#777D75]">DECISION: </span>
+                              {entry.provenance.causal_trace.decision}
+                            </span>
+                            {entry.provenance.causal_trace.destination_trusted !== null &&
+                              entry.provenance.causal_trace.destination_trusted !== undefined && (
+                                <span>
+                                  <span className="text-[#777D75]">DEST TRUSTED: </span>
+                                  {entry.provenance.causal_trace.destination_trusted ? "YES" : "NO"}
+                                </span>
+                              )}
+                            <span>
+                              <span className="text-[#777D75]">SESSION PRIVATE: </span>
+                              {entry.provenance.causal_trace.session_private ? "YES" : "NO"}
+                              {entry.provenance.causal_trace.private_source_call
+                                ? ` (by ${entry.provenance.causal_trace.private_source_call})`
+                                : ""}
+                            </span>
+                            <span>
+                              <span className="text-[#777D75]">EXECUTED: </span>
+                              {entry.provenance.causal_trace.execution_occurred ? "YES" : "NO"}
+                            </span>
+                          </div>
+                          {entry.provenance.causal_trace.status_note && (
+                            <div className="text-[#8B5A16]">
+                              {entry.provenance.causal_trace.status_note}
+                            </div>
+                          )}
+                          {Array.isArray(entry.provenance.causal_trace.sensitive_sources) &&
+                            entry.provenance.causal_trace.sensitive_sources.length > 0 && (
+                              <ul className="space-y-0.5 border-t border-[#E3E0D6] pt-1">
+                                {entry.provenance.causal_trace.sensitive_sources.map((src, sIdx) => (
+                                  <li key={sIdx} className="break-words text-[#252A26]">
+                                    <span className="text-[#777D75]">{src.arg_name}: </span>
+                                    {src.summary}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                        </div>
+                      )}
+
                       {entry.reasoningSummary && (
                         <div className="mt-2 flex items-start gap-1.5 text-[11.5px] text-[#777D75]">
                           <span className="shrink-0 font-mono text-[10.5px]">

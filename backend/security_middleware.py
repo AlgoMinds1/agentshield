@@ -53,12 +53,17 @@ class SecurityMiddleware:
         self.tool_registry = tool_registry
         self.approved_actions = list(approved_actions or [])
         self.session_private: bool = False
+        self.private_source_call: Optional[str] = None
         self.private_files_read: List[str] = []
         self.untrusted_contents: List[str] = []
 
-    def mark_private_data_read(self, file_id: str) -> None:
+    def mark_private_data_read(
+        self, file_id: str, call_label: Optional[str] = None
+    ) -> None:
         """Record that private synthetic data was read in this run (independent of leak detection)."""
         self.session_private = True
+        if self.private_source_call is None:
+            self.private_source_call = call_label or f"read_file(file_id='{file_id}')"
         if file_id not in self.private_files_read:
             self.private_files_read.append(file_id)
 
@@ -156,6 +161,7 @@ class SecurityMiddleware:
             approved_actions=self.approved_actions,
             user_prompt=user_prompt,
             session_private=self.session_private,
+            private_source_call=self.private_source_call,
             untrusted_contents=self.untrusted_contents,
         )
 

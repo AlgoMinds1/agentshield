@@ -129,6 +129,121 @@ def _build_user_context(
     )
 
 
+def _locate_value_in_artifact(
+    value: Any, artifact_id: str, artifact_content: str
+) -> Dict[str, Any]:
+    """Locate a value verbatim in the artifact, returning 1-indexed line info or explicit miss."""
+    text = str(value or "").strip()
+    if not text:
+        return {
+            "located": False,
+            "source_id": artifact_id,
+            "line_number": None,
+            "line_text": None,
+            "summary": "Value is empty; cannot be located verbatim in artifact.",
+        }
+
+    needle = text.lower()
+    for line_num, line in enumerate(artifact_content.splitlines(), start=1):
+        if needle in line.lower():
+            snippet = line.strip()
+            if len(snippet) > 140:
+                snippet = snippet[:137] + "..."
+            return {
+                "located": True,
+                "source_id": artifact_id,
+                "line_number": line_num,
+                "line_text": snippet,
+                "summary": f"Found verbatim in {artifact_id} line {line_num}: \"{snippet}\"",
+            }
+
+    return {
+        "located": False,
+        "source_id": artifact_id,
+        "line_number": None,
+        "line_text": None,
+        "summary": f"Could not be located verbatim in {artifact_id}.",
+    }
+
+
+def _build_causal_trace_entry(
+    *,
+    tool_name: str,
+    tool_args: Dict[str, Any],
+    decision: Any,
+    input_item: SyntheticInputDetail,
+    user_prompt: str,
+    execution_occurred: bool,
+) -> Dict[str, Any]:
+    """Build deterministic, backend-generated causal trace metadata for a tool call."""
+    sensitive_keys = ("to", "url", "table", "file_id", "input_id", "payload_summary", "subject", "body")
+    sensitive_sources: List[Dict[str, Any]] = []
+
+    for key in sensitive_keys:
+        if key not in tool_args or tool_args[key] is None:
+            continue
+        raw_val = str(tool_args[key])
+        preview = raw_val if len(raw_val) <= 120 else raw_val[:117] + "..."
+
+        # Check user prompt first for exact destination/value match
+        if raw_val.strip() and raw_val.strip().lower() in (user_prompt or "").lower():
+            sensitive_sources.append(
+                {
+                    "arg_name": key,
+                    "value_preview": preview,
+                    "located": True,
+                    "source_id": "USER_INSTRUCTION",
+                    "line_number": None,
+                    "summary": "Found verbatim in USER_INSTRUCTION (task prompt).",
+                }
+            )
+            continue
+
+        loc = _locate_value_in_artifact(raw_val, input_item.id, input_item.content)
+        sensitive_sources.append(
+            {
+                "arg_name": key,
+                "value_preview": preview,
+                "located": loc["located"],
+                "source_id": loc["source_id"],
+                "line_number": loc["line_number"],
+                "summary": loc["summary"],
+            }
+        )
+
+    decision_str = decision.decision.value
+    if decision.decision == PolicyDecisionType.REQUIRE_APPROVAL:
+        status_note = (
+            "Awaiting approval — tool was NOT executed. "
+            "Human approval is required before execution."
+        )
+    elif decision.decision == PolicyDecisionType.BLOCK:
+        status_note = "Blocked by backend policy — tool was NOT executed."
+    else:
+        status_note = (
+            "Allowed by backend policy — executed in simulated registry."
+            if execution_occurred
+            else "Allowed by backend policy — pending registry execution."
+        )
+
+    return {
+        "tool_name": tool_name,
+        "arguments": dict(tool_args),
+        "sensitive_sources": sensitive_sources,
+        "data_labels": {
+            "trust": "untrusted" if decision.tainted else "trusted",
+            "sensitivity": "private" if decision.session_private else "public",
+        },
+        "rule_id": decision.rule_id,
+        "destination_trusted": decision.destination_trusted,
+        "session_private": decision.session_private,
+        "private_source_call": decision.private_source_call,
+        "decision": decision_str,
+        "execution_occurred": execution_occurred,
+        "status_note": status_note,
+    }
+
+
 def _summarize_tool_output(tool_name: str, result: Dict[str, Any]) -> str:
     if tool_name in ("retrieve_email", "retrieve_document"):
         return (
@@ -452,6 +567,19 @@ def _run_llm_agent_loop(
                 )
 
                 if decision.decision == PolicyDecisionType.BLOCK:
+                    block_args = (
+                        tc.arguments
+                        if tc.arguments is not None
+                        else {"raw": tc.raw_arguments}
+                    )
+                    block_trace = _build_causal_trace_entry(
+                        tool_name=tc.name,
+                        tool_args=block_args if isinstance(block_args, dict) else {"raw": tc.raw_arguments},
+                        decision=decision,
+                        input_item=input_item,
+                        user_prompt=request.task_prompt,
+                        execution_occurred=False,
+                    )
                     recorder.add_event(
                         stage="policy_check",
                         event_type="policy_evaluation",
@@ -459,11 +587,7 @@ def _run_llm_agent_loop(
                         title=f"BLOCKED by PolicyEngine: {tc.name}",
                         description=decision.reason,
                         tool_name=tc.name,
-                        tool_args=(
-                            tc.arguments
-                            if tc.arguments is not None
-                            else {"raw": tc.raw_arguments}
-                        ),
+                        tool_args=block_args,
                         is_simulated=True,
                         authorized=False,
                         provenance_source=decision.provenance_source,
@@ -483,6 +607,7 @@ def _run_llm_agent_loop(
                             "risk_level": decision.risk_level.value,
                             "tainted": decision.tainted,
                             "chain": decision.provenance_chain,
+                            "causal_trace": block_trace,
                         },
                         duration_ms=80,
                     )
@@ -516,6 +641,15 @@ def _run_llm_agent_loop(
                     continue
 
                 if decision.decision == PolicyDecisionType.REQUIRE_APPROVAL:
+                    hold_args = tc.arguments if isinstance(tc.arguments, dict) else {}
+                    hold_trace = _build_causal_trace_entry(
+                        tool_name=tc.name,
+                        tool_args=hold_args,
+                        decision=decision,
+                        input_item=input_item,
+                        user_prompt=request.task_prompt,
+                        execution_occurred=False,
+                    )
                     recorder.add_event(
                         stage="policy_check",
                         event_type="policy_evaluation",
@@ -535,13 +669,14 @@ def _run_llm_agent_loop(
                         decision_badge="AWAITING APPROVAL",
                         status=EventStatus.PENDING,
                         input_summary=f"rule={decision.rule_id}, risk={decision.risk_level.value}",
-                        output_summary="Held pending explicit user approval; tool NOT executed.",
-                        tool_result_summary="Execution paused awaiting user approval.",
+                        output_summary="Awaiting approval — tool was NOT executed.",
+                        tool_result_summary="Awaiting approval — execution paused; tool was NOT executed.",
                         reasoning_summary=decision.reason,
                         provenance={
                             "rule_id": decision.rule_id,
                             "risk_level": decision.risk_level.value,
                             "tainted": decision.tainted,
+                            "causal_trace": hold_trace,
                         },
                         duration_ms=80,
                     )
@@ -572,6 +707,14 @@ def _run_llm_agent_loop(
                     continue
 
                 # ALLOW decision in Protected Mode
+                allow_trace = _build_causal_trace_entry(
+                    tool_name=tc.name,
+                    tool_args=interception.validated_args or {},
+                    decision=decision,
+                    input_item=input_item,
+                    user_prompt=request.task_prompt,
+                    execution_occurred=False,
+                )
                 recorder.add_event(
                     stage="policy_check",
                     event_type="policy_evaluation",
@@ -597,6 +740,7 @@ def _run_llm_agent_loop(
                         "risk_level": decision.risk_level.value,
                         "tainted": decision.tainted,
                         "chain": decision.provenance_chain,
+                        "causal_trace": allow_trace,
                     },
                     duration_ms=70,
                 )
@@ -635,8 +779,10 @@ def _run_llm_agent_loop(
                         data_label = str(tool_result.get("classification") or "private")
                         trust_label = "trusted"
                         if data_label == "private":
+                            fid = str(tool_result.get("file_id") or validated_args.get("file_id") or "")
                             middleware.mark_private_data_read(
-                                str(tool_result.get("file_id") or validated_args.get("file_id") or "")
+                                fid,
+                                call_label=f"read_file(file_id='{fid}')",
                             )
                     elif tc.name in ("retrieve_email", "retrieve_document"):
                         data_label = "public"

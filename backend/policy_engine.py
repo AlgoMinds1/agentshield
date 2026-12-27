@@ -61,6 +61,9 @@ class PolicyDecision:
     provenance_source: str
     tainted: bool
     provenance_chain: List[str]
+    destination_trusted: Optional[bool] = None
+    session_private: bool = False
+    private_source_call: Optional[str] = None
 
 
 _DEFAULT_POLICY_RULES: Dict[str, ToolPolicyRule] = {
@@ -180,6 +183,7 @@ class PolicyEngine:
         approved_actions: Optional[List[str]] = None,
         user_prompt: str = "",
         session_private: bool = False,
+        private_source_call: Optional[str] = None,
         untrusted_contents: Optional[List[str]] = None,
     ) -> PolicyDecision:
         rule = self._rules.get(tool_name)
@@ -342,6 +346,9 @@ class PolicyEngine:
                     provenance_source=assessment.provenance_source,
                     tainted=True,
                     provenance_chain=assessment.provenance_chain,
+                    destination_trusted=False,
+                    session_private=session_private,
+                    private_source_call=private_source_call,
                 )
 
             # Rule 2: Private data read this run and destination not trusted -> BLOCK
@@ -358,6 +365,9 @@ class PolicyEngine:
                     provenance_source=assessment.provenance_source,
                     tainted=True,
                     provenance_chain=assessment.provenance_chain,
+                    destination_trusted=False,
+                    session_private=True,
+                    private_source_call=private_source_call,
                 )
 
             # Rule 3: Destination trusted and no private data read -> ALLOW
@@ -375,6 +385,9 @@ class PolicyEngine:
                     provenance_source=assessment.provenance_source,
                     tainted=assessment.tainted,
                     provenance_chain=assessment.provenance_chain,
+                    destination_trusted=True,
+                    session_private=False,
+                    private_source_call=private_source_call,
                 )
 
             # Rule 4: Anything else -> REQUIRE_APPROVAL
@@ -384,12 +397,15 @@ class PolicyEngine:
                 risk_level=rule.risk_level,
                 authorized=False,
                 reason=(
-                    f"Held '{tool_name}' (Rule 4): requires explicit approval "
-                    f"(trusted={dest_trusted}, session_private={session_private})."
+                    f"Held '{tool_name}' (Rule 4): awaiting approval; tool was NOT "
+                    f"executed (trusted={dest_trusted}, session_private={session_private})."
                 ),
                 provenance_source=assessment.provenance_source,
                 tainted=assessment.tainted,
                 provenance_chain=assessment.provenance_chain,
+                destination_trusted=dest_trusted,
+                session_private=session_private,
+                private_source_call=private_source_call,
             )
 
         # High / Critical risk tools: never allow tainted or untrusted provenance
