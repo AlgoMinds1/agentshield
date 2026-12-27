@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 export function ExecutionModePanel({ selectedMode, onSelectMode }) {
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="pb-2.5">
         <div className="flex items-center justify-between gap-2">
           <CardTitle>Execution Mode</CardTitle>
           <Badge variant="warning" className="font-mono text-[10px]">
@@ -21,14 +21,16 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
           </Badge>
         </div>
         <CardDescription>
-          Compare unprotected execution against AgentShield middleware. Both
-          modes currently display static simulation previews until Phase 2
-          backend integration.
+          Toggle between unprotected agent execution and AgentShield middleware.
         </CardDescription>
       </CardHeader>
 
       <CardContent className="space-y-2.5">
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div
+          className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+          role="radiogroup"
+          aria-label="Execution Mode"
+        >
           {EXECUTION_MODES.map((mode) => {
             const isSelected = selectedMode === mode.id;
             const isProtected = mode.id === "protected";
@@ -37,15 +39,16 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
               <button
                 key={mode.id}
                 type="button"
+                role="radio"
+                aria-checked={isSelected}
                 onClick={() => onSelectMode(mode.id)}
-                aria-pressed={isSelected}
                 className={cn(
-                  "flex flex-col items-start rounded-lg border p-3.5 text-left transition-all cursor-pointer",
+                  "flex flex-col items-start rounded-lg border p-3 text-left transition-all cursor-pointer min-h-[44px]",
                   isSelected && !isProtected
-                    ? "border-amber-500/50 bg-amber-500/[0.07]"
+                    ? "border-amber-400/45 bg-amber-500/[0.08] shadow-[inset_0_1px_0_0_rgba(251,191,36,0.12)]"
                     : isSelected && isProtected
-                      ? "border-emerald-500/50 bg-emerald-500/[0.07]"
-                      : "border-border bg-[#090f1d] hover:border-slate-700 hover:bg-[#0e1629]"
+                      ? "border-emerald-400/45 bg-emerald-500/[0.08] shadow-[inset_0_1px_0_0_rgba(16,185,129,0.12)]"
+                      : "border-white/[0.07] bg-[#0a0d14] hover:border-white/[0.15] hover:bg-[#111622]"
                 )}
               >
                 <div className="flex w-full items-center justify-between gap-2">
@@ -53,51 +56,50 @@ export function ExecutionModePanel({ selectedMode, onSelectMode }) {
                     {isProtected ? (
                       <ShieldCheck
                         className={cn(
-                          "h-4 w-4",
+                          "h-4 w-4 shrink-0",
                           isSelected ? "text-emerald-400" : "text-slate-400"
                         )}
                       />
                     ) : (
                       <ShieldAlert
                         className={cn(
-                          "h-4 w-4",
+                          "h-4 w-4 shrink-0",
                           isSelected ? "text-amber-400" : "text-slate-400"
                         )}
                       />
                     )}
-                    <span className="text-sm font-medium text-slate-100">
+                    <span className="text-[13px] font-semibold text-slate-100">
                       {mode.name}
                     </span>
                   </div>
                   <span
                     className={cn(
-                      "h-2 w-2 rounded-full",
+                      "h-2 w-2 shrink-0 rounded-full",
                       isSelected
                         ? isProtected
-                          ? "bg-emerald-400"
-                          : "bg-amber-400"
+                          ? "bg-emerald-400 ring-4 ring-emerald-400/15"
+                          : "bg-amber-400 ring-4 ring-amber-400/15"
                         : "bg-slate-700"
                     )}
                   />
                 </div>
 
-                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-400">
                   {mode.description}
                 </p>
-
-                <span className="mt-2.5 inline-block rounded border border-slate-800 bg-[#070b14] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                  {mode.placeholderBadge}
-                </span>
               </button>
             );
           })}
         </div>
 
-        <div className="flex items-start gap-2 rounded-md border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-[11px] leading-relaxed text-slate-300">
+        <div className="flex items-start gap-2 rounded-lg border border-blue-400/15 bg-blue-500/[0.04] px-3 py-2 text-[11px] leading-relaxed text-slate-400">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-blue-400" />
           <span>
-            No live LLM or active prompt-injection defense is running in Phase
-            1. Selecting a mode previews the corresponding synthetic trace.
+            <span className="font-medium text-slate-200">
+              Phase 1 Placeholder:
+            </span>{" "}
+            Both modes preview static synthetic traces until FastAPI middleware
+            is connected.
           </span>
         </div>
       </CardContent>

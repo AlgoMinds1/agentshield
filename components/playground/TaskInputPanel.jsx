@@ -22,19 +22,18 @@ export function TaskInputPanel({
 
   return (
     <Card>
-      <CardHeader>
+      <CardHeader className="pb-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <TerminalSquare className="h-4 w-4 text-blue-400" />
             <CardTitle>Task Instruction</CardTitle>
           </div>
-          <span className="font-mono text-[11px] text-slate-500">
+          <span className="font-mono text-[10px] uppercase tracking-wider text-slate-500">
             User Prompt
           </span>
         </div>
         <CardDescription>
-          Enter an instruction for the AI agent to perform on the selected input
-          source.
+          Define the task the agent should execute against the selected input.
         </CardDescription>
       </CardHeader>
 
@@ -49,33 +48,33 @@ export function TaskInputPanel({
             onChange={(e) => onChangePrompt(e.target.value)}
             placeholder="Read the latest project email and summarize its contents."
             rows={3}
-            className="font-sans leading-relaxed"
+            className="min-h-[82px] text-[13px] leading-relaxed sm:text-sm"
           />
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] text-slate-500">Examples:</span>
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          <span className="shrink-0 text-[11px] text-slate-500">Presets:</span>
           {TASK_PRESETS.map((preset) => (
             <button
               key={preset.id}
               type="button"
               onClick={() => onChangePrompt(preset.prompt)}
-              className="rounded border border-border bg-[#0b1120] px-2 py-1 text-[11px] text-slate-300 transition-colors hover:border-blue-500/40 hover:bg-blue-500/10 hover:text-blue-200 cursor-pointer"
+              className="shrink-0 rounded-full border border-white/[0.08] bg-[#121722] px-2.5 py-1 text-[11px] text-slate-300 transition-colors hover:border-blue-400/40 hover:bg-blue-500/10 hover:text-blue-200 cursor-pointer"
             >
               {preset.label}
             </button>
           ))}
         </div>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
+        <div className="hidden items-center justify-between gap-2 pt-0.5 lg:flex">
           <Button
             type="button"
             onClick={onRunAgent}
             disabled={!canRun}
-            className="flex-1 sm:flex-none"
+            className="bg-blue-600 hover:bg-blue-500 text-white shadow-[0_1px_12px_-2px_rgba(59,130,246,0.5)]"
           >
-            <Play className="h-4 w-4" />
-            {isRunning ? "Loading Preview..." : "Run Agent"}
+            <Play className="h-3.5 w-3.5 fill-current" />
+            {isRunning ? "Running Preview..." : "Run Agent"}
           </Button>
 
           {hasRun && (

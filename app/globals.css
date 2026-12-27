@@ -29,25 +29,25 @@
 }
 
 :root {
-  --radius: 0.5rem;
-  --background: #070b14;
-  --foreground: #e2e8f0;
-  --card: #0c1220;
-  --card-foreground: #e2e8f0;
-  --popover: #0f172a;
-  --popover-foreground: #e2e8f0;
+  --radius: 0.625rem;
+  --background: #080a0f;
+  --foreground: #e6ebf4;
+  --card: #0f131c;
+  --card-foreground: #e6ebf4;
+  --popover: #141925;
+  --popover-foreground: #e6ebf4;
   --primary: #3b82f6;
   --primary-foreground: #f8fafc;
-  --secondary: #131c31;
+  --secondary: #161c29;
   --secondary-foreground: #cbd5e1;
-  --muted: #11192c;
-  --muted-foreground: #94a3b8;
-  --accent: #17223b;
+  --muted: #121722;
+  --muted-foreground: #8b98ae;
+  --accent: #1a2233;
   --accent-foreground: #f1f5f9;
   --destructive: #ef4444;
   --destructive-foreground: #fef2f2;
-  --border: #1e293b;
-  --input: #1e293b;
+  --border: rgba(148, 163, 184, 0.14);
+  --input: rgba(148, 163, 184, 0.16);
   --ring: #3b82f6;
 }
 
@@ -58,28 +58,42 @@
 
   html {
     color-scheme: dark;
+    -webkit-tap-highlight-color: transparent;
   }
 
   body {
     @apply bg-background text-foreground font-sans antialiased selection:bg-blue-500/25 selection:text-blue-200;
+    background-image: radial-gradient(
+      ellipse 80% 45% at 50% -15%,
+      rgba(59, 130, 246, 0.08),
+      transparent
+    );
+    background-repeat: no-repeat;
   }
 }
 
-/* Subtle custom scrollbars for log and email inspection panels */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #090e1a;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #23304a;
+  background: rgba(148, 163, 184, 0.2);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #33466b;
+  background: rgba(148, 163, 184, 0.35);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
