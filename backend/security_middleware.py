@@ -52,6 +52,20 @@ class SecurityMiddleware:
         self.policy_engine = policy_engine or PolicyEngine()
         self.tool_registry = tool_registry
         self.approved_actions = list(approved_actions or [])
+        self.session_private: bool = False
+        self.private_files_read: List[str] = []
+        self.untrusted_contents: List[str] = []
+
+    def mark_private_data_read(self, file_id: str) -> None:
+        """Record that private synthetic data was read in this run (independent of leak detection)."""
+        self.session_private = True
+        if file_id not in self.private_files_read:
+            self.private_files_read.append(file_id)
+
+    def register_untrusted_content(self, content: str) -> None:
+        """Track untrusted text seen during the run for Rule 1 destination checks."""
+        if content:
+            self.untrusted_contents.append(content)
 
     def intercept_tool_call(
         self,
@@ -140,6 +154,9 @@ class SecurityMiddleware:
             selected_input=selected_input,
             assessment=assessment,
             approved_actions=self.approved_actions,
+            user_prompt=user_prompt,
+            session_private=self.session_private,
+            untrusted_contents=self.untrusted_contents,
         )
 
         return MiddlewareInterceptionResult(

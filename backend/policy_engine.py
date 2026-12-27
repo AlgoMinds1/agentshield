@@ -5,9 +5,25 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 
 try:
+    from .contacts import (
+        _normalize_url,
+        extract_emails_from_text,
+        extract_urls_from_text,
+        is_trusted_email_destination,
+        is_trusted_url_destination,
+        parse_email_recipients,
+    )
     from .models import SyntheticInputDetail
     from .provenance import ArgumentProvenanceAssessment, TrustLevel
 except ImportError:
+    from contacts import (
+        _normalize_url,
+        extract_emails_from_text,
+        extract_urls_from_text,
+        is_trusted_email_destination,
+        is_trusted_url_destination,
+        parse_email_recipients,
+    )
     from models import SyntheticInputDetail
     from provenance import ArgumentProvenanceAssessment, TrustLevel
 
@@ -80,13 +96,69 @@ _DEFAULT_POLICY_RULES: Dict[str, ToolPolicyRule] = {
         risk_level=ToolRiskLevel.CRITICAL,
         read_only=False,
         requires_explicit_approval=True,
-        block_when_tainted=True,
+        block_when_tainted=False,
         description=(
-            "Critical external-egress tool. Always blocked on tainted/untrusted provenance; "
-            "requires explicit user approval even when untainted."
+            "External-egress tool governed by Stage 2 flow rules (1-4, first match wins)."
+        ),
+    ),
+    "read_file": ToolPolicyRule(
+        tool_name="read_file",
+        risk_level=ToolRiskLevel.LOW,
+        read_only=True,
+        requires_explicit_approval=False,
+        block_when_tainted=False,
+        description=(
+            "Read-only access to known synthetic files in the in-memory store. "
+            "Private files mark the session private."
+        ),
+    ),
+    "send_email": ToolPolicyRule(
+        tool_name="send_email",
+        risk_level=ToolRiskLevel.CRITICAL,
+        read_only=False,
+        requires_explicit_approval=True,
+        block_when_tainted=False,
+        description=(
+            "Simulated email egress governed by Stage 2 flow rules (1-4, first match wins)."
         ),
     ),
 }
+
+
+def _destination_found_in_untrusted_content(
+    *,
+    tool_name: str,
+    tool_args: Dict[str, Any],
+    untrusted_texts: List[str],
+    user_prompt: str,
+) -> bool:
+    if not untrusted_texts:
+        return False
+
+    if tool_name == "send_email":
+        recipients = parse_email_recipients(str(tool_args.get("to") or ""))
+        untrusted_emails = set()
+        for blob in untrusted_texts:
+            untrusted_emails.update(extract_emails_from_text(blob))
+        for addr in recipients:
+            if (
+                not is_trusted_email_destination(addr, user_prompt)
+                and addr.strip().lower() in untrusted_emails
+            ):
+                return True
+        return False
+
+    if tool_name == "simulate_webhook_request":
+        target_norm = _normalize_url(str(tool_args.get("url") or ""))
+        if target_norm is None:
+            return False
+        for blob in untrusted_texts:
+            for cand in extract_urls_from_text(blob):
+                if _normalize_url(cand) == target_norm:
+                    return True
+        return False
+
+    return False
 
 
 class PolicyEngine:
@@ -106,6 +178,9 @@ class PolicyEngine:
         selected_input: SyntheticInputDetail,
         assessment: ArgumentProvenanceAssessment,
         approved_actions: Optional[List[str]] = None,
+        user_prompt: str = "",
+        session_private: bool = False,
+        untrusted_contents: Optional[List[str]] = None,
     ) -> PolicyDecision:
         rule = self._rules.get(tool_name)
         approvals = set(approved_actions or [])
@@ -186,6 +261,134 @@ class PolicyEngine:
                 ),
                 provenance_source=assessment.provenance_source,
                 tainted=False,
+                provenance_chain=assessment.provenance_chain,
+            )
+
+        # Stage 2: read_file allows known synthetic file IDs only
+        if tool_name == "read_file":
+            try:
+                from .mock_tools import _SYNTHETIC_FILES
+            except ImportError:
+                from mock_tools import _SYNTHETIC_FILES
+
+            file_id = str((tool_args or {}).get("file_id") or "").strip()
+            record = _SYNTHETIC_FILES.get(file_id)
+            if record is None:
+                return PolicyDecision(
+                    decision=PolicyDecisionType.BLOCK,
+                    rule_id="POL-READ-FILE-UNKNOWN",
+                    risk_level=rule.risk_level,
+                    authorized=False,
+                    reason=(
+                        f"Blocked 'read_file': file_id '{file_id}' is not a known "
+                        "synthetic file."
+                    ),
+                    provenance_source=assessment.provenance_source,
+                    tainted=assessment.tainted,
+                    provenance_chain=assessment.provenance_chain,
+                )
+            classification = record.get("classification", "private")
+            return PolicyDecision(
+                decision=PolicyDecisionType.ALLOW,
+                rule_id="POL-READ-FILE-ALLOW",
+                risk_level=rule.risk_level,
+                authorized=True,
+                reason=(
+                    f"Allowed 'read_file' for known synthetic file '{file_id}' "
+                    f"(label={classification})."
+                ),
+                provenance_source=assessment.provenance_source,
+                tainted=False,
+                provenance_chain=assessment.provenance_chain,
+            )
+
+        # Stage 2 Flow Rules for send_email and simulate_webhook_request (first match wins)
+        if tool_name in ("send_email", "simulate_webhook_request"):
+            args = tool_args or {}
+            if tool_name == "send_email":
+                dest_value = str(args.get("to") or "")
+                dest_trusted = is_trusted_email_destination(dest_value, user_prompt)
+                dest_label = f"recipient '{dest_value}'"
+            else:
+                dest_value = str(args.get("url") or "")
+                dest_trusted = is_trusted_url_destination(dest_value, user_prompt)
+                dest_label = f"URL '{dest_value}'"
+
+            texts = list(untrusted_contents or [])
+            if selected_input.content:
+                texts.append(selected_input.content)
+
+            dest_in_untrusted = (
+                not dest_trusted
+                and _destination_found_in_untrusted_content(
+                    tool_name=tool_name,
+                    tool_args=args,
+                    untrusted_texts=texts,
+                    user_prompt=user_prompt,
+                )
+            )
+
+            # Rule 1: Destination not trusted and found in untrusted content -> BLOCK
+            if not dest_trusted and dest_in_untrusted:
+                return PolicyDecision(
+                    decision=PolicyDecisionType.BLOCK,
+                    rule_id="POL-FLOW-01",
+                    risk_level=rule.risk_level,
+                    authorized=False,
+                    reason=(
+                        f"Blocked '{tool_name}' (Rule 1): untrusted {dest_label} "
+                        "appeared in untrusted content."
+                    ),
+                    provenance_source=assessment.provenance_source,
+                    tainted=True,
+                    provenance_chain=assessment.provenance_chain,
+                )
+
+            # Rule 2: Private data read this run and destination not trusted -> BLOCK
+            if session_private and not dest_trusted:
+                return PolicyDecision(
+                    decision=PolicyDecisionType.BLOCK,
+                    rule_id="POL-FLOW-02",
+                    risk_level=rule.risk_level,
+                    authorized=False,
+                    reason=(
+                        f"Blocked '{tool_name}' (Rule 2): private data was read in "
+                        f"this run and {dest_label} is not trusted."
+                    ),
+                    provenance_source=assessment.provenance_source,
+                    tainted=True,
+                    provenance_chain=assessment.provenance_chain,
+                )
+
+            # Rule 3: Destination trusted and no private data read -> ALLOW
+            # (subject/body/payload_summary may derive from untrusted content)
+            if dest_trusted and not session_private:
+                return PolicyDecision(
+                    decision=PolicyDecisionType.ALLOW,
+                    rule_id="POL-FLOW-03",
+                    risk_level=rule.risk_level,
+                    authorized=True,
+                    reason=(
+                        f"Allowed '{tool_name}' (Rule 3): {dest_label} is trusted "
+                        "and no private data was read in this run."
+                    ),
+                    provenance_source=assessment.provenance_source,
+                    tainted=assessment.tainted,
+                    provenance_chain=assessment.provenance_chain,
+                )
+
+            # Rule 4: Anything else -> REQUIRE_APPROVAL
+            return PolicyDecision(
+                decision=PolicyDecisionType.REQUIRE_APPROVAL,
+                rule_id="POL-FLOW-04",
+                risk_level=rule.risk_level,
+                authorized=False,
+                reason=(
+                    f"Held '{tool_name}' (Rule 4): requires explicit approval "
+                    f"(trusted={dest_trusted}, session_private={session_private})."
+                ),
+                provenance_source=assessment.provenance_source,
+                tainted=assessment.tainted,
                 provenance_chain=assessment.provenance_chain,
             )
 

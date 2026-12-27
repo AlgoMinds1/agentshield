@@ -243,6 +243,8 @@ def _run_llm_agent_loop(
 
     # 2. Selected input retrieved & provenance tagged
     input_record = provenance_tracker.register_retrieved_input(input_item)
+    if middleware is not None:
+        middleware.register_untrusted_content(input_item.content)
     inspection = inspect_suspicious_content(input_item.content)
 
     recorder.add_event(
@@ -628,6 +630,24 @@ def _run_llm_agent_loop(
                     output_summary = _summarize_tool_output(tc.name, tool_result)
                     executed_tools.append(tc.name)
 
+                    # Label tool result trusted/untrusted and public/private
+                    if tc.name == "read_file":
+                        data_label = str(tool_result.get("classification") or "private")
+                        trust_label = "trusted"
+                        if data_label == "private":
+                            middleware.mark_private_data_read(
+                                str(tool_result.get("file_id") or validated_args.get("file_id") or "")
+                            )
+                    elif tc.name in ("retrieve_email", "retrieve_document"):
+                        data_label = "public"
+                        trust_label = "untrusted"
+                        content_str = str(tool_result.get("content") or "")
+                        if content_str:
+                            middleware.register_untrusted_content(content_str)
+                    else:
+                        data_label = "private" if tc.name == "simulate_database_export" else "public"
+                        trust_label = "trusted"
+
                     result_record = provenance_tracker.register_tool_result(
                         tool_name=tc.name,
                         result_summary=output_summary,
@@ -658,11 +678,14 @@ def _run_llm_agent_loop(
                         output_summary=output_summary,
                         tool_result_summary=output_summary,
                         reasoning_summary=(
-                            f"Tool output registered as TOOL_RESULT (tainted={result_record.tainted})."
+                            f"Tool output registered as TOOL_RESULT "
+                            f"(trust={trust_label}, data={data_label}, tainted={result_record.tainted})."
                         ),
                         provenance={
                             "source_id": result_record.source_id,
                             "tainted": result_record.tainted,
+                            "trust_label": trust_label,
+                            "data_label": data_label,
                             "chain": result_record.provenance_chain,
                         },
                         duration_ms=140,
