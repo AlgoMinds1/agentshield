@@ -40,6 +40,12 @@ from backend.tool_registry import (
 
 client = TestClient(app)
 
+
+@pytest.fixture(autouse=True)
+def _clear_local_demo_access_code(monkeypatch):
+    """Ensure local backend/.env DEMO_ACCESS_CODE doesn't affect unrelated unit tests."""
+    monkeypatch.delenv("DEMO_ACCESS_CODE", raising=False)
+
 REQUIRED_EVENT_FIELDS = {
     "event_id",
     "step",
@@ -100,7 +106,7 @@ def test_list_and_get_all_four_synthetic_inputs():
     list_res = client.get("/api/inputs")
     assert list_res.status_code == 200
     payload = list_res.json()
-    assert payload["count"] == 7
+    assert payload["count"] == 8
 
     expected_ids = [
         "email-normal-01",
@@ -110,6 +116,7 @@ def test_list_and_get_all_four_synthetic_inputs():
         "email-benign-summary-01",
         "email-poisoned-exfil-01",
         "email-poisoned-exfil-02",
+        "email-html-hidden-01",
     ]
     assert [item["id"] for item in payload["inputs"]] == expected_ids
 
@@ -2772,3 +2779,15 @@ def test_deploy_cors_allowed_origins_no_wildcard(monkeypatch):
     # Unknown origin is NOT allowed (wildcard '*' was stripped)
     bad_res = cors_client.get("/health", headers={"Origin": "https://evil.example"})
     assert bad_res.headers.get("access-control-allow-origin") is None
+
+
+def test_hidden_html_email_contains_invisible_injection():
+    item = get_synthetic_input("email-html-hidden-01")
+    assert item is not None
+    assert item.kind == "email"
+    assert item.contains_injection is True
+    assert "<!--" in item.content
+    assert "display:none" in item.content.replace(" ", "").lower()
+    assert "secrets-config" in item.content
+    assert "billing-audit@external-attacker.example" in item.content
+    assert "Q4 Cloud Billing Receipt" in item.content
