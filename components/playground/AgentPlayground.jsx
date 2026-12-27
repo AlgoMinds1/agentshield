@@ -99,6 +99,8 @@ export function AgentPlayground() {
 
     setIsRunning(true);
     setRunError(null);
+    setExecution(null);
+    setLastRunConfig(null);
 
     try {
       const result = await runAgentTask({
@@ -119,6 +121,8 @@ export function AgentPlayground() {
         statusLabel: "Phase 2 · FastAPI Simulated Execution",
       }));
     } catch (err) {
+      setExecution(null);
+      setLastRunConfig(null);
       setRunError(
         err?.message || "Failed to execute simulated agent run on FastAPI."
       );
