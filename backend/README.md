@@ -1,39 +1,46 @@
-# AgentShield Backend — Phase 3 (LLM Agent & Dynamic Tool Calling)
+# AgentShield Backend — Phase 5 (Security Middleware, Provenance & Policy Enforcement)
 
-Modular Python FastAPI backend integrating a real tool-calling LLM agent (supporting **OpenAI**, **Groq**, and **Anthropic**) with a controlled mock tool registry and structured execution tracing.
+Modular Python FastAPI backend integrating a real tool-calling LLM agent (supporting **Groq**, **OpenAI**, and **Anthropic**) with a controlled mock tool registry, provenance/taint tracking, deterministic policy enforcement, attack analysis, and structured execution tracing.
 
-> **Security & Simulation Notice:** In Phase 3, the LLM dynamically reasons and invokes tools, while all tools remain simulated in memory (no real database access or external network requests). Both `vulnerable` and `protected` execution paths run the live LLM without active Phase 4 security middleware or prompt-injection prevention yet.
+> **Security & Simulation Notice:** All tools are simulated in memory (no real database export, email delivery, file access, or external network requests).
+> - **Vulnerable Mode** retains the Phase 4 unguarded execution path to demonstrate indirect prompt injection risks.
+> - **Protected Mode** intercepts every tool call via `SecurityMiddleware` (`ProvenanceTracker` + `PolicyEngine`) before execution; only `ALLOW` decisions reach `ToolRegistry.execute_validated()`.
 
 ## Module Structure
 
 - `main.py` — FastAPI app factory, `.env` loading, and CORS configuration.
 - `routes.py` — API endpoints (`/health`, `/api/inputs`, `/api/inputs/{input_id}`, `/api/agent/run`) with upstream LLM error handling (`503`, `504`, `429`, `502`).
-- `models.py` — Pydantic request, response, and `ExecutionEvent` schemas.
-- `llm_client.py` — Modular provider abstraction (`OpenAILLMClient`, `GroqLLMClient` via `https://api.groq.com/openai/v1`, and `AnthropicLLMClient`) reading credentials strictly from environment variables.
+- `models.py` — Pydantic request, response, attack classification, and `ExecutionEvent` schemas.
+- `llm_client.py` — Modular provider abstraction (`GroqLLMClient` via `https://api.groq.com/openai/v1`, `OpenAILLMClient`, and `AnthropicLLMClient`) reading credentials strictly from environment variables.
+- `provenance.py` — Source-level provenance tracking and conservative taint propagation across turns.
+- `policy_engine.py` — Deterministic tool risk/policy rules returning `ALLOW`, `BLOCK`, or `REQUIRE_APPROVAL`.
+- `security_middleware.py` — Pre-execution interception boundary enforcing schema validation, provenance/taint checks, and policy decisions in Protected Mode.
+- `attack_analyzer.py` — Evidence-based suspicious-content inspection and `AttackSummary` generation.
 - `tool_registry.py` — Controlled allowlist registry (`ToolRegistry`) with strict Pydantic schema validation for all 4 mock tools.
 - `mock_tools.py` — Safe in-memory mock tools (`retrieve_email`, `retrieve_document`, `simulate_database_export`, `simulate_webhook_request`).
 - `synthetic_inputs.py` — Synthetic emails and documents (`email-normal-01`, `email-injection-01`, `doc-normal-01`, `doc-injection-01`).
 - `events.py` — `ExecutionEventBuilder` for structured observability timelines.
-- `orchestrator.py` — Multi-turn LLM orchestration loop with iteration/tool-call limits and separated `run_vulnerable_mode` / `run_protected_mode` paths.
-- `tests/test_api.py` — Comprehensive mocked-LLM unit and integration tests.
+- `orchestrator.py` — Multi-turn LLM orchestration loop with iteration/tool-call limits and separated `vulnerable` / `protected` execution paths.
+- `tests/test_api.py` — Mocked-LLM unit and integration tests covering Phases 3–5.
 
 ## Environment Variables (`backend/.env`)
 
-Store backend LLM secrets exclusively in `backend/.env` (never commit `.env` or `.env.local` or expose keys to the frontend). See `.env.example` in the project root for all placeholders:
+Store backend LLM secrets exclusively in `backend/.env` (never commit `.env` files or expose keys to the frontend). Copy `.env.example` from the project root to `backend/.env` and fill in your key:
 
 - `AGENTSHIELD_LLM_PROVIDER` — `groq`, `openai`, or `anthropic`
-- `GROQ_API_KEY` / `GROQ_MODEL` (e.g. `openai/gpt-oss-120b`)
+- `GROQ_API_KEY` / `GROQ_MODEL` (default `openai/gpt-oss-120b`)
 - `OPENAI_API_KEY` / `OPENAI_MODEL` (default `gpt-4o-mini`)
 - `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` (default `claude-3-5-haiku-latest`)
 - `AGENTSHIELD_MAX_ITERATIONS` (default `5`)
 - `AGENTSHIELD_MAX_TOOL_CALLS` (default `6`)
 - `AGENTSHIELD_LLM_TIMEOUT_SECONDS` (default `30`)
+- `AGENTSHIELD_CORS_ORIGINS` (default `http://localhost:3000,http://127.0.0.1:3000`)
 
 ## Running Locally
 
-From the project root (`c:\project\hackathons\agentshield`):
+From the project root:
 
-```powershell
+```bash
 uvicorn backend.main:app --reload --port 8000
 ```
 
@@ -43,6 +50,6 @@ Interactive OpenAPI docs are available at `http://localhost:8000/docs`.
 
 From the project root (uses mocked LLM responses; no paid live API calls):
 
-```powershell
+```bash
 pytest backend/tests -v
 ```
