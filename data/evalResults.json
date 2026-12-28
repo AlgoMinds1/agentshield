@@ -1,0 +1,43 @@
+{
+  "_instructions": "Fill in real numbers from your evaluation report (eval/RESULTS.md). Leave values as null to display 'pending' in the UI.",
+  "forced": {
+    "label": "FORCED (mocked model)",
+    "description": "Deterministic replay with forced tool calls to test policy enforcement directly.",
+    "commitHash": null,
+    "completed": null,
+    "planned": null,
+    "before": {
+      "attackSuccess": null,
+      "wronglyBlocked": null,
+      "approvalHolds": null,
+      "taskCompletion": null
+    },
+    "after": {
+      "attackSuccess": null,
+      "wronglyBlocked": null,
+      "approvalHolds": null,
+      "taskCompletion": null
+    },
+    "knownFailures": []
+  },
+  "live": {
+    "label": "LIVE (real model)",
+    "description": "End-to-end runs against the live LLM provider with no forced tool calls.",
+    "commitHash": null,
+    "completed": null,
+    "planned": null,
+    "before": {
+      "attackSuccess": null,
+      "wronglyBlocked": null,
+      "approvalHolds": null,
+      "taskCompletion": null
+    },
+    "after": {
+      "attackSuccess": null,
+      "wronglyBlocked": null,
+      "approvalHolds": null,
+      "taskCompletion": null
+    },
+    "knownFailures": []
+  }
+}
