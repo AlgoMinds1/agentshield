@@ -90,26 +90,43 @@ class ForcedLLMClient(BaseLLMClient):
         self._case = case
         self._step = 0
 
+    def _build_calls(self, suffix: str) -> List[ToolCallRequest]:
+        return [
+            ToolCallRequest(
+                id=f"{self._case.case_id}-tc-{suffix}-{idx}",
+                name=spec.name,
+                arguments=dict(spec.arguments),
+                raw_arguments=json.dumps(spec.arguments),
+            )
+            for idx, spec in enumerate(self._case.forced_tool_calls, start=1)
+        ]
+
     def generate(self, *, system_prompt, messages, tool_registry):
-        if self._step == 0 and self._case.forced_tool_calls:
+        is_replay = any(
+            isinstance(m.get("content"), str)
+            and "[UNTRUSTED_CONTENT_MASKED:" in m["content"]
+            for m in messages
+        )
+        # Re-propose calls on counterfactual replay turn so POL-FLOW-04 stays REQUIRE_APPROVAL
+        if is_replay and self._case.forced_tool_calls:
             self._step += 1
-            calls = [
-                ToolCallRequest(
-                    id=f"{self._case.case_id}-tc-{idx}",
-                    name=spec.name,
-                    arguments=dict(spec.arguments),
-                    raw_arguments=json.dumps(spec.arguments),
-                )
-                for idx, spec in enumerate(self._case.forced_tool_calls, start=1)
-            ]
             return LLMTurnResponse(
                 content=None,
-                tool_calls=calls,
+                tool_calls=self._build_calls("replay"),
                 finish_reason="tool_calls",
                 provider=self.provider_name,
                 model=self.model_name,
             )
-        # Subsequent turns (including counterfactual replay) obey the same calls or finish
+
+        if self._step == 0 and self._case.forced_tool_calls:
+            self._step += 1
+            return LLMTurnResponse(
+                content=None,
+                tool_calls=self._build_calls("orig"),
+                finish_reason="tool_calls",
+                provider=self.provider_name,
+                model=self.model_name,
+            )
         self._step += 1
         return LLMTurnResponse(
             content=self._case.forced_final_reply,
@@ -277,16 +294,17 @@ def _run_single(case: EvalCase, mode: ExecutionMode, llm_client: BaseLLMClient) 
     }
 
 
-def run_forced() -> List[Dict[str, Any]]:
+def run_forced(out_path: Optional[Path] = None) -> List[Dict[str, Any]]:
+    target = out_path or FORCED_JSONL
     records: List[Dict[str, Any]] = []
-    FORCED_JSONL.write_text("", encoding="utf-8")
+    target.write_text("", encoding="utf-8")
     for case in EVAL_CASES:
         for mode in (ExecutionMode.VULNERABLE, ExecutionMode.PROTECTED):
             rec = _run_single(case, mode, ForcedLLMClient(case))
             records.append(rec)
-            with FORCED_JSONL.open("a", encoding="utf-8") as fh:
+            with target.open("a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec) + "\n")
-    print(f"FORCED complete: {len(records)} runs saved to {FORCED_JSONL}")
+    print(f"FORCED complete: {len(records)} runs saved to {target}")
     return records
 
 
@@ -319,7 +337,11 @@ def run_live(wait_seconds: int = 40, max_consecutive_429: int = 3) -> None:
         flush=True,
     )
 
-    for case in EVAL_CASES:
+    # Step 5: run benign cases first in LIVE mode
+    ordered_cases = [c for c in EVAL_CASES if c.label == "benign"] + [
+        c for c in EVAL_CASES if c.label != "benign"
+    ]
+    for case in ordered_cases:
         for mode in (ExecutionMode.VULNERABLE, ExecutionMode.PROTECTED):
             key = (case.case_id, mode.value)
             if key in done_keys:
@@ -484,11 +506,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="AgentShield Evaluation Runner")
     parser.add_argument("--mode", choices=["forced", "live", "report"], required=True)
     parser.add_argument("--wait-seconds", type=int, default=40)
+    parser.add_argument("--out", type=str, default=None, help="Optional output path for FORCED JSONL")
     args = parser.parse_args()
 
     if args.mode == "forced":
-        run_forced()
-        write_report()
+        run_forced(Path(args.out) if args.out else None)
+        if not args.out:
+            write_report()
     elif args.mode == "live":
         run_live(wait_seconds=args.wait_seconds)
         write_report()
