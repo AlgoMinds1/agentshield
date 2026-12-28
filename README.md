@@ -90,3 +90,9 @@ All data in AgentShield is **100% synthetic**, hand-written specifically for thi
 ### How It Was Written & Limitations
 - **How it was written:** Every artifact, file, and contact was authored manually inside the repository source files using fictional company names (`northstar-eng.internal`) and reserved `.example` domains.
 - **Limitations:** The dataset is **small** (8 artifacts, 2 files, 3 contacts), **hand-written** (not sampled from real-world traffic or an automated adversarial benchmark), and **English-only**. Results on these scenarios demonstrate the prototype's enforcement mechanics and should not be generalized as coverage of all real-world prompt-injection techniques.
+
+---
+
+## Standards Reference
+
+OWASP IDs referenced in this project use the **OWASP Top 10 for LLM Applications (2026 edition)** and the **OWASP Top 10 for Agentic Applications (December 2025)**.

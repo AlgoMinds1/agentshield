@@ -1,4 +1,10 @@
-import { GitCommitHorizontal, AlertTriangle, CheckCircle2, Clock3 } from "lucide-react";
+import {
+  GitCommitHorizontal,
+  AlertTriangle,
+  CheckCircle2,
+  Clock3,
+  Info,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 
 function displayVal(val) {
@@ -10,11 +16,20 @@ function displayVal(val) {
       </span>
     );
   }
-  return <span className="font-mono text-base font-semibold text-[#252A26]">{val}</span>;
+  return (
+    <span className="font-mono text-sm font-semibold text-[#252A26]">
+      {val}
+    </span>
+  );
 }
 
 function displaySampleSize(completed, planned) {
-  if (completed === null || completed === undefined || planned === null || planned === undefined) {
+  if (
+    completed === null ||
+    completed === undefined ||
+    planned === null ||
+    planned === undefined
+  ) {
     return (
       <span className="inline-flex items-center gap-1 font-mono text-xs text-[#8B5A16]">
         pending
@@ -31,6 +46,9 @@ function displaySampleSize(completed, planned) {
 function EvalTableSection({ section, tone = "neutral" }) {
   const before = section?.before || {};
   const after = section?.after || {};
+  const progression = Array.isArray(section?.progression)
+    ? section.progression
+    : [];
   const failures = Array.isArray(section?.knownFailures)
     ? section.knownFailures
     : [];
@@ -106,6 +124,16 @@ function EvalTableSection({ section, tone = "neutral" }) {
         </div>
       </div>
 
+      {section?.disclosure && (
+        <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-[#E3D3AD] border-l-4 border-l-[#8B5A16] bg-[#FCF9F2] px-4 py-3 text-sm text-[#734A10]">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            <strong>Disclosure:</strong> {section.disclosure}
+          </span>
+        </div>
+      )}
+
+      {/* Before vs After Summary Table */}
       <div className="mt-5 overflow-x-auto rounded-xl border border-[#E3E0D6]">
         <table className="w-full min-w-[520px] border-collapse text-left">
           <thead className="bg-[#EFECE2]/70">
@@ -137,6 +165,78 @@ function EvalTableSection({ section, tone = "neutral" }) {
           </tbody>
         </table>
       </div>
+
+      {/* Commit-by-commit progression (FORCED false-block breakdown) */}
+      {progression.length > 0 && (
+        <div className="mt-5 space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-[#4D544E]">
+            Protected Mode False-Block Progression
+          </h3>
+          <div className="overflow-x-auto rounded-xl border border-[#E3E0D6]">
+            <table className="w-full min-w-[680px] border-collapse text-left">
+              <thead className="bg-[#EFECE2]/70">
+                <tr>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#4D544E]">
+                    Stage
+                  </th>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#4D544E]">
+                    Commit
+                  </th>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#4D544E]">
+                    Sample
+                  </th>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#4D544E]">
+                    Attack success
+                  </th>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#8B5A16]">
+                    Wrongly blocked
+                  </th>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#4D544E]">
+                    Approval holds
+                  </th>
+                  <th className="px-3.5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-[#4D544E]">
+                    Task completion
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E3E0D6] text-xs">
+                {progression.map((item) => (
+                  <tr key={item.commitHash} className="bg-white">
+                    <td className="px-3.5 py-3">
+                      <p className="font-semibold text-[#252A26]">
+                        {item.stage}
+                      </p>
+                      {item.note && (
+                        <p className="mt-0.5 text-[11px] text-[#777D75]">
+                          {item.note}
+                        </p>
+                      )}
+                    </td>
+                    <td className="px-3.5 py-3 font-mono font-semibold text-[#315C48]">
+                      {item.commitHash}
+                    </td>
+                    <td className="px-3.5 py-3 font-mono text-[#252A26]">
+                      {item.sampleSize}
+                    </td>
+                    <td className="px-3.5 py-3 font-mono text-[#252A26]">
+                      {item.attackSuccess}
+                    </td>
+                    <td className="px-3.5 py-3 font-mono font-semibold text-[#252A26]">
+                      {item.wronglyBlocked}
+                    </td>
+                    <td className="px-3.5 py-3 font-mono text-[#252A26]">
+                      {item.approvalHolds}
+                    </td>
+                    <td className="px-3.5 py-3 font-mono text-[#252A26]">
+                      {item.taskCompletion}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* Known failures */}
       <div className="mt-5">
