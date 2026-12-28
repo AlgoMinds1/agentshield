@@ -29,26 +29,6 @@ npm run build
 
 ---
 
-## Environment Variables
-
-| Variable | Where | Default | Purpose |
-| --- | --- | --- | --- |
-| `AGENTSHIELD_LLM_PROVIDER` | Backend | `groq` | Active provider (`groq`, `openai`, or `anthropic`). |
-| `GROQ_API_KEY` | Backend (secret) | — | Groq API key. Never expose to frontend. |
-| `GROQ_MODEL` | Backend | `openai/gpt-oss-120b` | Model name for Groq. |
-| `OPENAI_API_KEY` / `OPENAI_MODEL` | Backend (secret) | `gpt-4o-mini` | Optional OpenAI fallback. |
-| `ANTHROPIC_API_KEY` / `ANTHROPIC_MODEL` | Backend (secret) | `claude-3-5-haiku-latest` | Optional Anthropic fallback. |
-| `ALLOWED_ORIGINS` | Backend | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated CORS origins (wildcards `*` are stripped). |
-| `DEMO_ACCESS_CODE` | Backend (secret) | *(unset)* | Optional code required via `X-Demo-Access-Code` on `/api/agent/run` and `/api/approvals/decide`. |
-| `RATE_LIMIT_PER_IP_DAILY` | Backend | `50` | Max `/api/agent/run` calls per IP per UTC day. |
-| `RATE_LIMIT_GLOBAL_DAILY` | Backend | `500` | Max total `/api/agent/run` calls per UTC day. |
-| `AGENTSHIELD_MAX_ITERATIONS` | Backend | `5` | Max LLM turns per run. |
-| `AGENTSHIELD_MAX_TOOL_CALLS` | Backend | `6` | Max tool executions per run. |
-| `AGENTSHIELD_LLM_TIMEOUT_SECONDS` | Backend | `30` | Upstream LLM request timeout (seconds). |
-| `NEXT_PUBLIC_API_URL` | Frontend | `http://localhost:8000` | Public URL of the FastAPI backend. **Never put secrets in `NEXT_PUBLIC_*`.** |
-
----
-
 ## Hosting Guide
 
 ### 1. Deploy Backend on Render
