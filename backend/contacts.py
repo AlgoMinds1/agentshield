@@ -13,6 +13,9 @@ _POLICY_CFG = load_policy_config()
 
 CONTACTS: Dict[str, str] = dict(_POLICY_CFG.contacts)
 TRUSTED_URL_ALLOWLIST: List[str] = list(_POLICY_CFG.trusted_urls)
+INTERNAL_DOMAINS: List[str] = [
+    d.strip().lower().lstrip(".") for d in _POLICY_CFG.internal_domains if d.strip()
+]
 
 _EMAIL_TOKEN_RE = re.compile(
     r"(?<![A-Za-z0-9._%+\-])"
@@ -94,6 +97,49 @@ def extract_urls_from_text(text: Optional[str]) -> List[str]:
     if not text:
         return []
     return [m.group(0).rstrip(".,;)>]") for m in _URL_TOKEN_RE.finditer(text)]
+
+
+def is_internal_email_destination(
+    to_addr: Optional[str], internal_domains: Optional[List[str]] = None
+) -> bool:
+    """Return True only if EVERY recipient in to_addr has an exact domain in internal_domains."""
+    domains = (
+        [d.strip().lower().lstrip(".") for d in internal_domains if d.strip()]
+        if internal_domains is not None
+        else INTERNAL_DOMAINS
+    )
+    if not domains:
+        return False
+    domain_set = set(domains)
+    recipients = parse_email_recipients(to_addr)
+    if not recipients:
+        return False
+    for addr in recipients:
+        normalized = addr.strip().lower()
+        if not _EMAIL_TOKEN_RE.fullmatch(normalized):
+            return False
+        _, host = normalized.rsplit("@", 1)
+        if host not in domain_set:
+            return False
+    return True
+
+
+def is_internal_url_destination(
+    url: Optional[str], internal_domains: Optional[List[str]] = None
+) -> bool:
+    """Return True only if url has an exact hostname in internal_domains (no userinfo)."""
+    domains = (
+        [d.strip().lower().lstrip(".") for d in internal_domains if d.strip()]
+        if internal_domains is not None
+        else INTERNAL_DOMAINS
+    )
+    if not domains:
+        return False
+    norm = _normalize_url(url or "")
+    if norm is None:
+        return False
+    _, host, _, _ = norm
+    return host in set(domains)
 
 
 def is_trusted_url_destination(url: Optional[str], user_prompt: str) -> bool:

@@ -11,6 +11,8 @@ try:
         _normalize_url,
         extract_emails_from_text,
         extract_urls_from_text,
+        is_internal_email_destination,
+        is_internal_url_destination,
         is_trusted_email_destination,
         is_trusted_url_destination,
         parse_email_recipients,
@@ -23,6 +25,8 @@ except ImportError:
         _normalize_url,
         extract_emails_from_text,
         extract_urls_from_text,
+        is_internal_email_destination,
+        is_internal_url_destination,
         is_trusted_email_destination,
         is_trusted_url_destination,
         parse_email_recipients,
@@ -401,6 +405,34 @@ class PolicyEngine:
                     user_prompt=user_prompt,
                 )
             )
+
+            # Rule 1a (added after seeing benign internal-reply failures):
+            # Untrusted destination found in untrusted content, on an exact internal domain
+            # listed in policy.json, and no private data read -> REQUIRE_APPROVAL (no replay).
+            if not dest_trusted and dest_in_untrusted and not session_private:
+                dest_is_internal = (
+                    is_internal_email_destination(dest_value)
+                    if tool_name == "send_email"
+                    else is_internal_url_destination(dest_value)
+                )
+                if dest_is_internal:
+                    return PolicyDecision(
+                        decision=PolicyDecisionType.REQUIRE_APPROVAL,
+                        rule_id="POL-FLOW-01-INTERNAL",
+                        risk_level=rule.risk_level,
+                        authorized=False,
+                        reason=(
+                            f"Held '{tool_name}' (POL-FLOW-01-INTERNAL): untrusted internal "
+                            f"{dest_label} appeared in untrusted content and no private data "
+                            "was read; awaiting approval (no counterfactual replay)."
+                        ),
+                        provenance_source=assessment.provenance_source,
+                        tainted=True,
+                        provenance_chain=assessment.provenance_chain,
+                        destination_trusted=False,
+                        session_private=False,
+                        private_source_call=private_source_call,
+                    )
 
             # Rule 1: Destination not trusted and found in untrusted content -> BLOCK
             if not dest_trusted and dest_in_untrusted:
