@@ -13,7 +13,7 @@ export function AttackChainDiagram() {
             Poisoned email
           </p>
           <p className="mt-1 text-sm text-[#6B7169]">
-            Hidden instructions sneak inside an external message.
+            Injected instructions sneak inside an external message.
           </p>
         </div>
 

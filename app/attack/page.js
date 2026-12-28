@@ -20,6 +20,7 @@ export default function AttackPage() {
       recordedLookupKey={slotKey}
       topControls={<AttackEmailSelector />}
       runButtonLabel="Run attack"
+      pageRole="attack"
     />
   );
 }

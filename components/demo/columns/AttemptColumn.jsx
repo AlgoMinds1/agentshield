@@ -43,7 +43,7 @@ export function AttemptColumn({ execution, isRunning = false }) {
           <ul className="space-y-2.5">
             {attempts.map((call, idx) => (
               <li
-                key={call.key}
+                key={call.id || idx}
                 className="rounded-xl border border-[#E3E0D6] bg-[#FAF9F5] p-3"
               >
                 <div className="flex items-start justify-between gap-2">

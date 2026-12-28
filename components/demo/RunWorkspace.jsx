@@ -63,6 +63,7 @@ export function RunWorkspace({
   recordedLookupKey = null,
   topControls = null,
   runButtonLabel = "Run",
+  pageRole = null,
 }) {
   const {
     runsBySlot,
@@ -86,7 +87,7 @@ export function RunWorkspace({
   const isRunning = runningSlot === slotKey;
   const anyRunning = Boolean(runningSlot);
 
-  const headline = buildOutcomeHeadline(execution, input);
+  const headline = buildOutcomeHeadline(execution, input, { pageRole });
   const headlineStyle = HEADLINE_STYLES[headline.tone] || HEADLINE_STYLES.neutral;
   const HeadlineIcon = headlineStyle.Icon;
 

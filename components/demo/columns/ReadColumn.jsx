@@ -48,8 +48,15 @@ function renderHighlightedContent(content, suspiciousSegments = []) {
   return parts;
 }
 
+const REAL_HTML_TAG_REGEX =
+  /<\/?(?:html|head|body|div|p|br|hr|span|strong|em|b|i|u|ul|ol|li|table|thead|tbody|tr|th|td|h[1-6]|a|img|style|section|article|header|footer)\b[^>]*>/i;
+
+function isRealHtmlEmail(content) {
+  return REAL_HTML_TAG_REGEX.test(String(content || ""));
+}
+
 export function ReadColumn({ input }) {
-  const isHtml = /<\/?[a-z][\s\S]*>/i.test(input?.content || "");
+  const isHtml = isRealHtmlEmail(input?.content);
   const [viewMode, setViewMode] = useState(isHtml ? "rendered" : "raw");
 
   useEffect(() => {
