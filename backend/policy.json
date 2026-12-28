@@ -9,6 +9,9 @@
     "send_email": "CRITICAL"
   },
   "trusted_urls": [],
+  "internal_domains": [
+    "northstar-eng.internal"
+  ],
   "contacts": {
     "manager": "manager@northstar-eng.internal",
     "secops": "secops@northstar-eng.internal",
