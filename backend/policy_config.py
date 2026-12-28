@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Dict, List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 DEFAULT_POLICY_PATH = Path(__file__).resolve().parent / "policy.json"
 
@@ -21,6 +21,7 @@ class PolicyConfig(BaseModel):
     version: str
     tool_risk_levels: Dict[str, RiskLevelLiteral]
     trusted_urls: List[str]
+    internal_domains: List[str] = Field(default_factory=list)
     contacts: Dict[str, str]
 
 
