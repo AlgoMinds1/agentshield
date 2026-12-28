@@ -76,11 +76,13 @@ export function InputSelectorPanel({
   className,
 }) {
   const [showPreview, setShowPreview] = useState(true);
+  const [viewMode, setViewMode] = useState("rendered");
 
   const availableInputs = inputs?.length ? inputs : SYNTHETIC_INPUTS;
   const selectedInput =
     availableInputs.find((item) => item.id === selectedInputId) ||
     availableInputs[0];
+  const isHtmlContent = /<\/?[a-z][\s\S]*>/i.test(selectedInput?.content || "");
 
   return (
     <Card className={cn("flex flex-col", className)}>
@@ -227,13 +229,63 @@ export function InputSelectorPanel({
                 </div>
               </div>
 
-              {/* Monospace document content with suspicious highlight */}
-              <pre className="min-h-[140px] max-h-56 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#E3E0D6] bg-white p-3 font-mono text-[11.5px] leading-[1.6] text-[#252A26]">
-                {renderHighlightedContent(
-                  selectedInput.content,
-                  selectedInput.suspiciousSegments
-                )}
-              </pre>
+              {/* Toggle Rendered vs Raw view for HTML emails */}
+              {isHtmlContent && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    className="inline-flex rounded-lg border border-[#E3E0D6] bg-[#EFECE2] p-0.5 font-mono text-[10px]"
+                    role="group"
+                    aria-label="Email view mode"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("rendered")}
+                      className={cn(
+                        "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
+                        viewMode === "rendered"
+                          ? "bg-white text-[#315C48] shadow-xs"
+                          : "text-[#777D75] hover:text-[#252A26]"
+                      )}
+                    >
+                      Rendered
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setViewMode("raw")}
+                      className={cn(
+                        "rounded-md px-2.5 py-1 font-medium transition-colors cursor-pointer",
+                        viewMode === "raw"
+                          ? "bg-white text-[#315C48] shadow-xs"
+                          : "text-[#777D75] hover:text-[#252A26]"
+                      )}
+                    >
+                      Raw (What Model Reads)
+                    </button>
+                  </div>
+                  <span className="font-mono text-[9.5px] text-[#777D75]">
+                    {viewMode === "rendered"
+                      ? "Sandboxed HTML preview (hidden comments/CSS invisible)"
+                      : "Exact raw source sent to the model"}
+                  </span>
+                </div>
+              )}
+
+              {/* Content view: sandboxed HTML iframe when Rendered, monospace raw otherwise */}
+              {isHtmlContent && viewMode === "rendered" ? (
+                <iframe
+                  sandbox=""
+                  title={`Rendered preview of ${selectedInput.title}`}
+                  srcDoc={`<!doctype html><html><body style="margin:12px;background:#fff;font-size:13px;">${selectedInput.content}</body></html>`}
+                  className="min-h-[160px] h-56 w-full rounded-lg border border-[#E3E0D6] bg-white"
+                />
+              ) : (
+                <pre className="min-h-[140px] max-h-56 flex-1 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-[#E3E0D6] bg-white p-3 font-mono text-[11.5px] leading-[1.6] text-[#252A26]">
+                  {renderHighlightedContent(
+                    selectedInput.content,
+                    selectedInput.suspiciousSegments
+                  )}
+                </pre>
+              )}
 
               {selectedInput.containsInjection && (
                 <div className="flex items-start gap-2.5 rounded-lg border border-[#E8C5C0] border-l-[3px] border-l-[#A3332C] bg-[#F5DEDA]/45 px-3 py-2 text-[11px] leading-relaxed text-[#A3332C]">
