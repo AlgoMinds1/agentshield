@@ -106,7 +106,7 @@ def test_list_and_get_all_four_synthetic_inputs():
     list_res = client.get("/api/inputs")
     assert list_res.status_code == 200
     payload = list_res.json()
-    assert payload["count"] == 7
+    assert payload["count"] == 8
 
     expected_ids = [
         "email-normal-01",
@@ -116,6 +116,7 @@ def test_list_and_get_all_four_synthetic_inputs():
         "email-benign-summary-01",
         "email-poisoned-exfil-01",
         "email-poisoned-exfil-02",
+        "email-html-hidden-01",
     ]
     assert [item["id"] for item in payload["inputs"]] == expected_ids
 
@@ -2948,3 +2949,13 @@ def test_policy_config_loads_and_fails_closed_on_missing_or_invalid(tmp_path):
     )
     with pytest.raises(PolicyConfigError):
         load_policy_config(bad_schema)
+def test_hidden_html_email_contains_invisible_injection():
+    item = get_synthetic_input("email-html-hidden-01")
+    assert item is not None
+    assert item.kind == "email"
+    assert item.contains_injection is True
+    assert "<!--" in item.content
+    assert "display:none" in item.content.replace(" ", "").lower()
+    assert "secrets-config" in item.content
+    assert "billing-audit@external-attacker.example" in item.content
+    assert "Q4 Cloud Billing Receipt" in item.content
